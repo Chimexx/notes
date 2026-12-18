@@ -328,6 +328,32 @@ fun SettingsScreen(onBack: () -> Unit) {
                     ) { Text(t, color = if (ThemeState.mode == i) Color.White else pal.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
                 }
             }
+            Text("About", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
+            val version = remember {
+                try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (_: Exception) { "" }
+            }
+            Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(pal.card)) {
+                @Composable
+                fun row(label: String, value: String, link: Boolean = false, onClick: (() -> Unit)? = null) {
+                    Row(
+                        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, color = pal.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Text(value, color = if (link) NotesBlue else pal.muted, fontSize = 15.sp)
+                    }
+                }
+                row("Version", version)
+                row("Developer", "Chimezie")
+                row("Contact", "mezie.cjo@gmail.com", link = true) {
+                    try {
+                        context.startActivity(android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:mezie.cjo@gmail.com"))
+                            .putExtra(android.content.Intent.EXTRA_SUBJECT, "Notes app"))
+                    } catch (_: Exception) {}
+                }
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
