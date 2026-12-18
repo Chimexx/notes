@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum NavSection: Hashable {
-    case all, favorites, quick, trash
+    case all, favorites, quick, locked, attachments, trash
     case notebook(String)
 }
 
@@ -13,6 +13,7 @@ func visibleNotes(_ store: Store, _ section: NavSection, colorFilter: Int, query
         case .all: inSection = n.trashedAt == nil
         case .favorites: inSection = n.trashedAt == nil && n.favorite
         case .quick: inSection = n.trashedAt == nil && n.quick
+        case .locked, .attachments: inSection = false   // arrive with locking and attachments
         case .notebook(let id): inSection = n.trashedAt == nil && n.notebookId == id
         }
         let matchesColor = colorFilter == 0 || n.label == colorFilter
@@ -110,6 +111,8 @@ struct Sidebar: View {
             item(.all, "note.text", "All notes")
             item(.favorites, "star", "Favorites")
             item(.quick, "bolt", "Quick notes")
+            item(.locked, "lock", "Locked notes")
+            item(.attachments, "paperclip", "Attachments")
             item(.trash, "trash", "Trash")
             if !compact {
                 Rectangle().fill(Palette.ink.opacity(0.12)).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8)
@@ -153,13 +156,9 @@ struct Sidebar: View {
                     Image(systemName: sync.signedIn ? "arrow.triangle.2.circlepath" : "icloud.and.arrow.up")
                         .font(.system(size: 14)).frame(width: 20)
                     if !compact {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(sync.signedIn ? "Google Drive" : "Sign in to sync").font(.system(size: 13, weight: .medium))
-                            if sync.signedIn {
-                                Text(sync.syncing ? "Syncing\u{2026}" : sync.status)
-                                    .font(.system(size: 11)).foregroundStyle(Palette.ink.opacity(0.55)).lineLimit(1)
-                            }
-                        }
+                        Text(sync.signedIn ? (sync.syncing ? "Syncing\u{2026}" : sync.status) : "Sign in to sync")
+                            .font(.system(size: 12.5)).lineLimit(1)
+                            .foregroundStyle(sync.signedIn ? Palette.ink.opacity(0.6) : Palette.blue)
                         Spacer()
                     }
                 }
@@ -168,7 +167,7 @@ struct Sidebar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(sync.signedIn ? Palette.ink : Palette.blue)
+            .foregroundStyle(sync.signedIn ? Palette.ink.opacity(0.6) : Palette.blue)
             .sheet(isPresented: $showSync) { SyncSheet { showSync = false } }
         }
         .padding(.horizontal, 10).padding(.vertical, 12)
@@ -231,6 +230,8 @@ struct Library: View {
         case .all: return "All notes"
         case .favorites: return "Favorites"
         case .quick: return "Quick notes"
+        case .locked: return "Locked notes"
+        case .attachments: return "Attachments"
         case .trash: return "Trash"
         case .notebook(let id): return store.notebooks.first { $0.id == id }?.name ?? "Notes"
         }
@@ -326,7 +327,7 @@ struct Library: View {
 
             if visible.isEmpty {
                 Spacer()
-                Text(section == .trash ? "Trash is empty" : "No notes here yet. Press \u{2318}N to write one.")
+                Text(section == .trash ? "Trash is empty" : (section == .locked || section == .attachments) ? "Nothing here yet" : "No notes here yet. Press \u{2318}N to write one.")
                     .foregroundStyle(Palette.ink.opacity(0.55)).frame(maxWidth: .infinity)
                 Spacer()
             } else {
@@ -361,6 +362,8 @@ struct NoteListColumn: View {
         case .all: return "All notes"
         case .favorites: return "Favorites"
         case .quick: return "Quick notes"
+        case .locked: return "Locked notes"
+        case .attachments: return "Attachments"
         case .trash: return "Trash"
         case .notebook(let id): return store.notebooks.first { $0.id == id }?.name ?? "Notes"
         }
