@@ -7,8 +7,8 @@ enum NavSection: Hashable {
 
 struct ContentView: View {
     @StateObject private var store = Store()
-    @State private var section: NavSection? = .all
-    @State private var openId: String?
+    @Local private var section: NavSection? = .all
+    @Local private var openId: String?
 
     var body: some View {
         NavigationSplitView {
@@ -30,8 +30,8 @@ struct ContentView: View {
 struct Sidebar: View {
     @ObservedObject var store: Store
     @Binding var section: NavSection?
-    @State private var adding = false
-    @State private var newName = ""
+    @Local private var adding = false
+    @Local private var newName = ""
 
     var body: some View {
         List(selection: $section) {
@@ -44,7 +44,7 @@ struct Sidebar: View {
                         .tag(NavSection.notebook(nb.id))
                         .contextMenu {
                             Button("Delete notebook", role: .destructive) {
-                                if section == .notebook(nb.id) { section = .all }
+                                if case .notebook(let cur)? = section, cur == nb.id { section = .all }
                                 store.deleteNotebook(nb.id)
                             }
                         }
@@ -71,8 +71,8 @@ struct Library: View {
     @ObservedObject var store: Store
     let section: NavSection
     let onOpen: (String) -> Void
-    @State private var colorFilter = 0
-    @State private var query = ""
+    @Local private var colorFilter = 0
+    @Local private var query = ""
 
     private var title: String {
         switch section {
@@ -205,10 +205,10 @@ struct EditorView: View {
     @ObservedObject var store: Store
     let id: String
     let onClose: () -> Void
-    @State private var title = ""
-    @State private var bodyText = ""
-    @State private var loaded = false
-    @State private var pending: DispatchWorkItem?
+    @Local private var title = ""
+    @Local private var bodyText = ""
+    @Local private var loaded = false
+    @Local private var pending: DispatchWorkItem?
     @StateObject private var actions = EditorActions()
 
     private var note: Note? { store.note(id) }
