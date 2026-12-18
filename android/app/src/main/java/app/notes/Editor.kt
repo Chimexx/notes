@@ -205,7 +205,20 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                             if (i != caretLine && ruleRe.matches(line) && off <= text.length) ruleLines.add(l.getLineForOffset(off.coerceAtMost(text.length)))
                             off += line.length + 1
                         }
+                        // Code (fenced blocks and indented lines) is not ruled.
+                        val code = ArrayList<IntRange>()
+                        var fenced = false; var fenceAt = 0; var pos = 0
+                        text.split("\n").forEach { line ->
+                            val t = line.trimStart()
+                            if (t.startsWith("```") || t.startsWith("~~~")) {
+                                if (!fenced) { fenced = true; fenceAt = pos } else { fenced = false; code.add(fenceAt..(pos + line.length)) }
+                            } else if (!fenced && line.isNotBlank() && (line.startsWith("    ") || line.startsWith("\t")) &&
+                                !listItemRe.containsMatchIn(t)) code.add(pos..(pos + line.length))
+                            pos += line.length + 1
+                        }
+                        if (fenced) code.add(fenceAt..text.length)
                         for (i in 0 until l.lineCount) {
+                            if (code.any { l.getLineStart(i) in it }) continue
                             if (i in ruleLines) {
                                 val y = (l.getLineTop(i) + l.getLineBottom(i)) / 2f
                                 drawLine(Color(0x4D000000), Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx())

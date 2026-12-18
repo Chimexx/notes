@@ -47,6 +47,7 @@ final class EditorActions: ObservableObject {
 
 extension NSAttributedString.Key {
     static let hrule = NSAttributedString.Key("notes.hrule")
+    static let noRule = NSAttributedString.Key("notes.norule")
 }
 
 /// Draws a faint rule under every line of text, and a stronger one through a "---" line.
@@ -60,6 +61,8 @@ final class RuledLayoutManager: NSLayoutManager {
             if isRule {
                 NSColor.black.withAlphaComponent(0.3).setFill()
                 NSRect(x: origin.x + rect.minX, y: origin.y + rect.midY - 0.75, width: rect.width, height: 1.5).fill()
+            } else if ch < storage.length && storage.attribute(.noRule, at: ch, effectiveRange: nil) != nil {
+                // Code lines stay unruled.
             } else {
                 NSColor.black.withAlphaComponent(0.075).setFill()
                 NSRect(x: origin.x + rect.minX, y: origin.y + rect.maxY - 1, width: rect.width, height: 1).fill()
@@ -206,6 +209,7 @@ struct MarkdownEditor: NSViewRepresentable {
             if line.range(of: "^\\s*```", options: .regularExpression) != nil {
                 inFence.toggle()
                 fenceRanges.append(r)
+                storage.addAttribute(.noRule, value: true, range: NSRange(location: r.location, length: min(r.length + 1, full.length - r.location)))
                 storage.addAttributes([.font: mono, .foregroundColor: dim, .backgroundColor: codeBg], range: r)
                 let tick = l.range(of: "```")
                 if !onCaretLine(NSRange(location: r.location, length: r.length + 1)) { hide(NSRange(location: r.location + tick.location, length: 3)) }
@@ -213,8 +217,12 @@ struct MarkdownEditor: NSViewRepresentable {
             }
             if inFence {
                 fenceRanges.append(r)
+                storage.addAttribute(.noRule, value: true, range: NSRange(location: r.location, length: min(r.length + 1, full.length - r.location)))
                 storage.addAttributes([.font: mono, .backgroundColor: codeBg], range: r)
                 return
+            }
+            if line.range(of: "^( {4}|\\t)(?![-*+] |\\d+\\. |\\s*$)", options: .regularExpression) != nil {
+                storage.addAttribute(.noRule, value: true, range: NSRange(location: r.location, length: min(r.length + 1, full.length - r.location)))
             }
             if line.range(of: "^\\s*-{3,}\\s*$", options: .regularExpression) != nil {
                 if onCaretLine(NSRange(location: r.location, length: r.length + 1)) {

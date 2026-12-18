@@ -24,6 +24,7 @@ private val bulletRe = Regex("""^(\s*)[-*] """)
 private val quoteRe = Regex("""^>\s?""")
 
 val ruleRe = Regex("""^\s*-{3,}\s*$""")
+val listItemRe = Regex("""^([-*+]|\d+\.)\s""")
 private val orderedRe = Regex("""^(\s*)(\d+)\. (.*)$""")
 private val taskLineRe = Regex("""^(\s*)([-*]) \[( |x|X)\] (.*)$""")
 private val bulletLineRe = Regex("""^(\s*)([-*]) (.*)$""")
