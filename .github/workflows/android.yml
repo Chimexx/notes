@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     defaults: { run: { working-directory: android } }
     steps:
       - uses: actions/checkout@v4
@@ -28,7 +30,11 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon --stacktrace
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Notes-apk
-          path: android/app/build/outputs/apk/release/*.apk
+      - name: Publish Notes.apk to the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/*.apk Notes.apk
+          gh release delete latest --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+          gh release create latest Notes.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Notes (latest build)" --notes "Build $GITHUB_RUN_NUMBER, commit ${GITHUB_SHA::7}"
