@@ -216,6 +216,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     }
     val title = if (colorFilter != 0 && section == "all") listOf("Red", "Orange", "Yellow", "Green", "Blue", "Purple")[colorFilter - 1] + " notes" else heading
 
+    val listState = rememberLazyListState()
+    val stuck by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex >= 1 } }
+    val stuckGap by animateDpAsState(if (stuck) top + 8.dp else 0.dp, tween(160), label = "stuckGap")
     val blurRadius by animateDpAsState(if (menu || manage || editNotebook != null) 18.dp else 0.dp, tween(240), label = "blur")
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -225,7 +228,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     Box(Modifier.fillMaxSize().background(pal.screen)) {
         Box(Modifier.fillMaxSize().blur(blurRadius)) {
             LazyColumn(
-                state = rememberLazyListState(),
+                state = listState,
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 12.dp, bottom = bottom + 110.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -257,7 +260,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     }
                 }
                 stickyHeader {
-                    FilterPill(pal, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
+                    Box(Modifier.padding(top = stuckGap)) {
+                        FilterPill(pal, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
+                    }
                 }
                 if (section == "all" && colorFilter == 0 && !selectMode && Store.notebooks.isNotEmpty()) item {
                     FlowRow(
