@@ -528,10 +528,42 @@ struct Library: View {
     @Local private var confirmForever = false
     @Local private var confirmTrashSel = false
     @Local private var mergeFrom: String? = nil
+    @Local private var selectedFolders: Set<String> = []
+    @Local private var confirmFolderDelete = false
     @Local private var mergeTo: String? = nil
     @Local private var showDetails = false
 
-    private func endSelect() { selecting = false; selected = [] }
+    private func endSelect() { selecting = false; selected = []; selectedFolders = [] }
+
+    private func tapFolder(_ id: String) {
+        if selecting {
+            if selectedFolders.contains(id) { selectedFolders.remove(id) } else { selectedFolders.insert(id) }
+        } else if NSEvent.modifierFlags.contains(.command) {
+            selecting = true; selectedFolders = [id]
+        } else {
+            pickNotebook(id)
+        }
+    }
+
+    /// Runs an action on the selected folders, asking for Touch ID or the password first if any of them is locked.
+    private func withFolders(_ reason: String, _ run: @escaping ([Notebook]) -> Void) {
+        let list = store.notebooks.filter { selectedFolders.contains($0.id) }
+        if list.contains(where: { $0.locked }) { Gate.require(reason) { run(list) } } else { run(list) }
+    }
+
+    private func mergeFolders(into target: String) {
+        withFolders("Merge locked folders") { list in
+            for nb in list where nb.id != target { store.mergeNotebook(nb.id, into: target) }
+            endSelect()
+        }
+    }
+
+    private func deleteFolders() {
+        withFolders("Delete locked folders") { list in
+            for nb in list { store.deleteNotebook(nb.id) }
+            endSelect()
+        }
+    }
 
     /// A note dropped on a folder is filed there. A folder dropped on a folder asks to merge. A folder never goes into a note.
     private func dropOnFolder(_ text: String, _ target: String) {
@@ -625,9 +657,8 @@ struct Library: View {
                     if section == .all && query.isEmpty && colorFilter == 0 && !store.notebooks.isEmpty {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 92, maximum: 92), spacing: 14, alignment: .leading)], alignment: .leading, spacing: 14) {
                             ForEach(store.notebooks) { nb in
-                                FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) }) {
-                                    if selecting && !selected.isEmpty { move(to: nb.id) } else { pickNotebook(nb.id) }
-                                }
+                                FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) },
+                                           selecting: selecting, isSelected: selectedFolders.contains(nb.id)) { tapFolder(nb.id) }
                             }
                         }
                         .padding(.vertical, 6).padding(.horizontal, 2)
@@ -751,7 +782,47 @@ struct Library: View {
         endSelect()
     }
 
+    @ViewBuilder
     private func selectionBar(_ notes: [Note]) -> some View {
+        if selectedFolders.isEmpty { noteBar(notes) } else { folderBar }
+    }
+
+    private var folderBar: some View {
+        let n = selectedFolders.count
+        let all = n == store.notebooks.count
+        return HStack(spacing: 2) {
+            Button(action: { selectedFolders = all ? [] : Set(store.notebooks.map { $0.id }) }) {
+                HStack(spacing: 8) {
+                    Radio(on: all, size: 20)
+                    Text("\(n) \(n == 1 ? "folder" : "folders") selected").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                }
+                .padding(.horizontal, 12).frame(height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            Menu {
+                Section("Merge into") {
+                    ForEach(store.notebooks) { nb in
+                        Button(nb.name) { mergeFolders(into: nb.id) }
+                            .disabled(n == 1 && selectedFolders.contains(nb.id))
+                    }
+                }
+            } label: { SlimLabel(g: .folder, title: "Merge", tint: Palette.ink) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help("Move every note from the selected folders into one folder")
+            SlimAction(g: .trash, title: "Delete", danger: true) { confirmFolderDelete = true }
+        }
+        .padding(.horizontal, 8)
+        .glass(Capsule())
+        .padding(.bottom, 22)
+        .alert("Delete \(n) \(n == 1 ? "folder" : "folders")?", isPresented: $confirmFolderDelete) {
+            Button("Delete", role: .destructive) { deleteFolders() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their notes stay in All notes, outside any folder.")
+        }
+    }
+
+    private func noteBar(_ notes: [Note]) -> some View {
         let none = selected.isEmpty
         let allFav = !none && selected.allSatisfy { store.note($0)?.favorite == true }
         let allLocked = !none && selected.allSatisfy { store.note($0)?.locked == true }

@@ -88,6 +88,8 @@ struct FolderCard: View {
     let nb: Notebook
     let count: Int
     var onDropText: (String) -> Void = { _ in }
+    var selecting = false
+    var isSelected = false
     let action: () -> Void
     @Local private var hover = false
     @Local private var targeted = false
@@ -132,7 +134,11 @@ struct FolderCard: View {
                 }
             }
             .frame(width: 92, height: 84)
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white, lineWidth: targeted ? 2 : 0))
+            .overlay(alignment: .topTrailing) {
+                if selecting { Radio(on: isSelected, size: 18).padding(6) }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(isSelected ? Palette.blue : Color.white, lineWidth: (targeted || isSelected) ? 2 : 0))
             .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
             .contentShape(Rectangle())
         }
