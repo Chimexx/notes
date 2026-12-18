@@ -885,6 +885,11 @@ struct EditorView: View {
                     .font(.system(size: 32, weight: .bold))
                     .foregroundStyle(Palette.paperInk)
                     .padding(.horizontal, 44).padding(.top, 14)
+                    .onAppear {
+                        // A brand new note opens with the cursor in the title.
+                        guard (note?.title ?? "").isEmpty, (note?.body ?? "").isEmpty else { return }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focusTitleField() }
+                    }
                 MarkdownEditor(text: $bodyText, actions: actions)
                     .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
@@ -987,4 +992,16 @@ struct EditorView: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .flatPanel(.leading)
     }
+}
+
+
+/// Puts the cursor in the editor's title field (SwiftUI's FocusState needs the full Xcode toolchain).
+func focusTitleField() {
+    guard let root = NSApp.keyWindow?.contentView else { return }
+    func find(_ v: NSView) -> NSTextField? {
+        if let t = v as? NSTextField, t.placeholderString == "Title" { return t }
+        for s in v.subviews { if let f = find(s) { return f } }
+        return nil
+    }
+    if let f = find(root) { f.window?.makeFirstResponder(f) }
 }

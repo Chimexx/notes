@@ -1,5 +1,6 @@
 package app.notes
 
+import androidx.compose.ui.focus.focusRequester
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -81,6 +82,11 @@ fun Editor(id: String, onClose: () -> Unit) {
     var body by remember(id) { mutableStateOf(TextFieldValue(live.body)) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var popup by remember { mutableStateOf("") }          // "", "menu", "colors", "notebook"
+    val titleFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(id) {
+        // A brand new note opens with the cursor in the title.
+        if (live.title.isEmpty() && live.body.isEmpty()) { kotlinx.coroutines.delay(120); try { titleFocus.requestFocus() } catch (_: Exception) {} }
+    }
     val paper = PaperColors[live.paper % PaperColors.size]
     val caretLine = body.text.take(body.selection.start.coerceIn(0, body.text.length)).count { it == '\n' }
     val style = remember(caretLine) { MarkdownTransformation(CardInk, NotesBlue, caretLine) }
@@ -139,7 +145,7 @@ fun Editor(id: String, onClose: () -> Unit) {
                     value = title, onValueChange = { title = it }, singleLine = true,
                     textStyle = TextStyle(color = CardInk, fontSize = 21.sp, fontWeight = FontWeight.SemiBold),
                     cursorBrush = SolidColor(NotesBlue),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).focusRequester(titleFocus),
                     decorationBox = { inner ->
                         if (title.isEmpty()) Text("Title", color = CardInk.copy(alpha = 0.4f), fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
                         inner()
