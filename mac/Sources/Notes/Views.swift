@@ -649,8 +649,8 @@ struct Library: View {
                 SortButton(sortRaw: $sortRaw)
                 if section != .trash { NewNoteButton(action: create) }
             }
-            .padding(.top, 34)
-            ColorDots(selected: $colorFilter).padding(.top, 12).padding(.bottom, 8)
+            .padding(.top, 34).padding(.trailing, 30)
+            ColorDots(selected: $colorFilter).padding(.top, 12).padding(.bottom, 8).padding(.trailing, 30)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
@@ -691,10 +691,10 @@ struct Library: View {
                         }
                     }
                 }
-                .padding(.bottom, 30)
+                .padding(.bottom, 30).padding(.trailing, 30)
             }
         }
-        .padding(.horizontal, 30)
+        .padding(.leading, 30)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .bottom) {
             if selecting { selectionBar(notes) }
