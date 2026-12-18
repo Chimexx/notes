@@ -91,6 +91,43 @@ func plainPreview(_ md: String) -> String {
     return out.joined(separator: "\n")
 }
 
+struct Version: Equatable {
+    var at: Int64
+    var title: String
+    var body: String
+    var device: String   // "mac" or "phone"
+}
+
+/// Lines added to, and removed from, the older text to get the newer one.
+func lineChanges(older: String, newer: String) -> (added: [String], removed: [String]) {
+    func lines(_ s: String) -> [String] {
+        s.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    var o = lines(older)
+    var added: [String] = []
+    for l in lines(newer) {
+        if let i = o.firstIndex(of: l) { o.remove(at: i) } else { added.append(l) }
+    }
+    return (added, o)
+}
+
+func whenText(_ at: Int64) -> String {
+    let d = Date(timeIntervalSince1970: Double(at) / 1000)
+    let f = DateFormatter()
+    f.dateFormat = "HH:mm"
+    let time = f.string(from: d)
+    if Calendar.current.isDateInToday(d) { return "Today, \(time)" }
+    if Calendar.current.isDateInYesterday(d) { return "Yesterday, \(time)" }
+    f.dateFormat = "MMM d, HH:mm"
+    return f.string(from: d)
+}
+
+/// True when the text has something like "Password: example-pass-123" in it.
+func looksPrivate(_ text: String) -> Bool {
+    text.range(of: "(?i)\\b(password|passcode|passphrase|pin|cvv|seed phrase|recovery code|api key|secret key)\\b\\s*[:=\\-]\\s*\\S{4,}",
+               options: .regularExpression) != nil
+}
+
 /// Colours taken from the Mac design.
 enum Mac {
     static let screen = dyn(0xF3F5F8, 0x14171C)

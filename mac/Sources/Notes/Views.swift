@@ -849,6 +849,8 @@ struct EditorView: View {
     @Local private var loaded = false
     @Local private var pending: DispatchWorkItem? = nil
     @StateObject private var actions = EditorActions()
+    @Local private var showHistory = false
+    @Local private var askLock = false
 
     private var note: Note? { store.note(id) }
 
@@ -857,6 +859,7 @@ struct EditorView: View {
         if n.title != title || n.body != bodyText {
             n.title = title; n.body = bodyText
             store.update(n)
+            checkPrivate()
         }
     }
 
@@ -899,9 +902,26 @@ struct EditorView: View {
     }
 
     var body: some View {
+        if showHistory {
+            HistoryView(store: store, id: id) {
+                if let nn = note { title = nn.title; bodyText = nn.body }
+                showHistory = false
+            }
+        } else {
+            editorBody
+        }
+    }
+
+    private func checkPrivate() {
+        guard let n = note, !n.locked, looksPrivate(bodyText), Gate.available() else { return }
+        if UserDefaults.standard.bool(forKey: "privateAsked." + id) { return }
+        askLock = true
+    }
+
+    private var editorBody: some View {
         let n = note
         let paper = Palette.paper[(n?.paper ?? 0) % Palette.paper.count]
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     IconButton(g: .check, tint: Palette.paperInk, help: "Checklist") { actions.prefix("- [ ] ") }
@@ -947,6 +967,14 @@ struct EditorView: View {
         .onChange(of: title) { schedule() }
         .onChange(of: bodyText) { schedule() }
         .background(Button("") { onClose() }.keyboardShortcut(.escape, modifiers: []).opacity(0))
+        .overlay {
+            if askLock {
+                PrivateCheck(
+                    lock: { askLock = false; edit { $0.locked = true } },
+                    keep: { askLock = false; UserDefaults.standard.set(true, forKey: "privateAsked." + id) }
+                )
+            }
+        }
     }
 
     private func caption(_ t: String) -> some View {
@@ -966,6 +994,7 @@ struct EditorView: View {
                         edit { $0.locked = true }
                     }
                 }
+                IconButton(g: .clock, help: "Version history") { pending?.cancel(); save(); showHistory = true }
                 IconButton(g: .up, help: "Export as .md", action: exportMarkdown)
                 IconButton(g: .trash, help: "Move to Trash") {
                     pending?.cancel(); save(); store.trash(id); onClose()
@@ -1056,4 +1085,135 @@ func tidyMarkdown(_ text: String, title: inout String?) -> String {
     t = t.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
     t = t.replacingOccurrences(of: "\\\\\n", with: "\n")
     return t
+}
+
+
+/// "This looks like a password": offers to lock the note. Checked on the Mac only.
+private struct PrivateCheck: View {
+    let lock: () -> Void
+    let keep: () -> Void
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.25).onTapGesture { keep() }
+            VStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(Palette.blue.opacity(0.16)).frame(width: 52, height: 52)
+                    Glyph(g: .lock, size: 26, color: Palette.blue)
+                }
+                Text("This looks like a password").font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text("Lock the note so it needs Touch ID or your Mac password. Its preview is hidden until you choose.")
+                    .font(.system(size: 13)).multilineTextAlignment(.center).foregroundStyle(Mac.muted).fixedSize(horizontal: false, vertical: true)
+                Button(action: lock) {
+                    Text("Lock this note").font(.system(size: 14, weight: .bold)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 40)
+                        .background(Capsule().fill(Palette.blue))
+                }
+                .buttonStyle(PressStyle())
+                Button(action: keep) {
+                    Text("Keep it unlocked").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .frame(maxWidth: .infinity).frame(height: 40)
+                        .background(Capsule().fill(Color.primary.opacity(0.08)))
+                }
+                .buttonStyle(PressStyle())
+                Text("Checked on this Mac. Nothing is sent anywhere.").font(.system(size: 12)).foregroundStyle(Mac.muted)
+            }
+            .padding(22)
+            .frame(width: 340)
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.regularMaterial))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
+        }
+    }
+}
+
+/// Version history: what changed in the paper area, the list of versions in a 248 pt column on the right.
+struct HistoryView: View {
+    @ObservedObject var store: Store
+    let id: String
+    let onClose: () -> Void
+    @Local private var sel = 0
+    @Local private var restored = false
+
+    var body: some View {
+        let note = store.note(id)
+        let versions = store.versions(id)
+        let cur: Version? = sel < versions.count ? versions[sel] : nil
+        let older: Version? = sel + 1 < versions.count ? versions[sel + 1] : nil
+        let d = lineChanges(older: older?.body ?? "", newer: cur?.body ?? "")
+        let paper = Palette.paper[(note?.paper ?? 0) % Palette.paper.count]
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("\(cur.map { whenText($0.at) } ?? ""): what changed").font(.system(size: 14)).foregroundStyle(Color(hex: 0x42506A))
+                Text((note?.title.isEmpty ?? true) ? "Untitled" : (note?.title ?? "")).font(.system(size: 28, weight: .bold)).foregroundStyle(Palette.paperInk)
+                if !d.removed.isEmpty {
+                    Text(d.removed.joined(separator: "\n")).font(.system(size: 16)).foregroundStyle(Palette.paperInk)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0xF6CFC9)))
+                }
+                if !d.added.isEmpty {
+                    Text(d.added.joined(separator: "\n")).font(.system(size: 16)).foregroundStyle(Palette.paperInk)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0xBFE3C9)))
+                }
+                if d.added.isEmpty && d.removed.isEmpty {
+                    Text("No text changed.").font(.system(size: 16)).foregroundStyle(Palette.paperInk.opacity(0.6))
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 44).padding(.top, 52)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(paper)
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Version history").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Spacer()
+                    IconButton(g: .close, help: "Close version history", action: onClose)
+                }
+                Text("Kept for 30 days on both devices").font(.system(size: 12)).foregroundStyle(Mac.muted)
+                ScrollView {
+                    VStack(spacing: 4) {
+                        ForEach(0..<versions.count, id: \.self) { i in
+                            let v = versions[i]
+                            Button(action: { sel = i; restored = false }) {
+                                HStack(spacing: 10) {
+                                    Glyph(g: v.device == "mac" ? .laptop : .phone, size: 22, color: Palette.ink)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(whenText(v.at)).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                                        Text(v.device == "mac" ? "This Mac" : "Galaxy phone").font(.system(size: 12)).foregroundStyle(Mac.muted)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 10).frame(height: 52)
+                                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(i == sel ? Mac.selected : Color.clear))
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressStyle())
+                        }
+                    }
+                }
+                Group {
+                    if restored {
+                        Text("Restored. The newer copy is still here.").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                    } else if sel == 0 || cur == nil {
+                        Text("This is the current version").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
+                    } else if let c = cur {
+                        Button(action: { store.restoreVersion(id, c); sel = 0; restored = true }) {
+                            Text("Restore this version").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.paperInk)
+                                .frame(maxWidth: .infinity).frame(height: 40)
+                                .background(Capsule().fill(Color(hex: 0xFFD95E)))
+                        }
+                        .buttonStyle(PressStyle())
+                    }
+                }
+                .frame(maxWidth: .infinity).frame(height: 44)
+            }
+            .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 16)
+            .frame(width: 248)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .flatPanel(.leading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Button("") { onClose() }.keyboardShortcut(.escape, modifiers: []).opacity(0))
+    }
 }

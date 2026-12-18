@@ -34,6 +34,21 @@ final class Store: ObservableObject {
         var m = n
         m.updatedAt = nowMs()
         db.save(m)
+        db.snapshot(m, device: "mac")
+        changed()
+    }
+
+    func versions(_ id: String) -> [Version] { db.versions(id) }
+
+    /// Brings an older version back as the current text. The text it replaces stays in the history.
+    func restoreVersion(_ id: String, _ v: Version) {
+        guard var n = note(id) else { return }
+        db.snapshot(n, device: "mac", force: true)
+        n.title = v.title
+        n.body = v.body
+        n.updatedAt = nowMs()
+        db.save(n)
+        db.snapshot(n, device: "mac", at: nowMs() + 1, force: true)
         changed()
     }
 

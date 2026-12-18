@@ -30,6 +30,7 @@ final class Database {
         run("ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
         run("ALTER TABLE notebooks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
         run("CREATE TABLE IF NOT EXISTS tombstones(drive_id TEXT PRIMARY KEY)")
+        run("CREATE TABLE IF NOT EXISTS versions(note_id TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(note_id, at))")
     }
 
     private func bind(_ stmt: OpaquePointer?, _ values: [Any?]) {
@@ -125,6 +126,33 @@ final class Database {
         INSERT OR REPLACE INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,locked,trashed_at,created_at,updated_at,dirty,drive_id,remote_mod)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.locked, n.trashedAt, n.createdAt, n.updatedAt, dirty, driveId, remoteMod])
+        if !dirty { snapshot(n, device: "phone", at: n.updatedAt) }
+    }
+
+    // MARK: version history
+
+    func versions(_ noteId: String) -> [Version] {
+        var out: [Version] = []
+        query("SELECT at,title,body,device FROM versions WHERE note_id = ? ORDER BY at DESC", [noteId]) { s in
+            out.append(Version(at: sqlite3_column_int64(s, 0), title: text(s, 1), body: text(s, 2), device: text(s, 3)))
+        }
+        return out
+    }
+
+    /// Keeps a copy of the note. Edits within two minutes of each other from the same device share one version.
+    func snapshot(_ n: Note, device: String, at: Int64 = nowMs(), force: Bool = false) {
+        if n.title.isEmpty && n.body.isEmpty { return }
+        var last: Version? = nil
+        query("SELECT at,title,body,device FROM versions WHERE note_id = ? ORDER BY at DESC LIMIT 1", [n.id]) { s in
+            last = Version(at: sqlite3_column_int64(s, 0), title: text(s, 1), body: text(s, 2), device: text(s, 3))
+        }
+        if let l = last, l.title == n.title, l.body == n.body { return }
+        if let l = last, !force, l.device == device, at - l.at < 120_000, at >= l.at {
+            run("UPDATE versions SET title = ?, body = ? WHERE note_id = ? AND at = ?", [n.title, n.body, n.id, l.at])
+        } else {
+            run("INSERT OR REPLACE INTO versions(note_id, at, title, body, device) VALUES(?,?,?,?,?)", [n.id, at, n.title, n.body, device])
+        }
+        run("DELETE FROM versions WHERE at < ?", [nowMs() - 30 * 24 * 3600 * 1000])
     }
 
     func markRemoteInfo(_ id: String, driveId: String, remoteMod: String) {
