@@ -102,9 +102,9 @@ fun GhostPill(text: String, pal: Pal, color: Color = pal.text, onClick: () -> Un
 @Composable
 fun ManageNotebooks(pal: Pal, onClose: () -> Unit, onEdit: (Notebook) -> Unit) {
     GlassSheet(pal, onClose) {
-        SheetTitle("Manage notebooks", pal)
+        SheetTitle("Manage folders", pal)
         if (Store.notebooks.isEmpty()) {
-            Text("You have no notebooks yet.", color = pal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 12.dp))
+            Text("You have no folders yet.", color = pal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 12.dp))
         }
         Store.notebooks.forEach { nb ->
             val src = remember { MutableInteractionSource() }
@@ -114,29 +114,35 @@ fun ManageNotebooks(pal: Pal, onClose: () -> Unit, onEdit: (Notebook) -> Unit) {
                     .padding(vertical = 12.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(G.Book, pal.text, 21.dp)
+                Glyph(G.Folder, tint, 21.dp)
                 Spacer(Modifier.width(16.dp))
                 Text(nb.name, color = pal.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 Text("Edit", color = pal.muted, fontSize = 14.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
-        PrimaryPill("New notebook", onClick = { onEdit(Notebook("", "")) })
+        PrimaryPill("New folder", onClick = { onEdit(Notebook("", "")) })
     }
 }
 
 @Composable
 fun EditNotebook(pal: Pal, nb: Notebook, onClose: () -> Unit, onDeleted: () -> Unit) {
     var name by remember(nb.id) { mutableStateOf(nb.name) }
+    var askDelete by remember { mutableStateOf(false) }
+    if (askDelete) {
+        ConfirmSheet(pal, "Delete ${nb.name}?", "Its notes stay in All notes, outside any folder.", "Delete",
+            onConfirm = { Store.deleteNotebook(nb.id); onDeleted(); onClose() }, onDismiss = { askDelete = false })
+        return
+    }
     GlassSheet(pal, onClose) {
-        SheetTitle(if (nb.id.isEmpty()) "New notebook" else "Edit notebook", pal)
+        SheetTitle(if (nb.id.isEmpty()) "New folder" else "Edit folder", pal)
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pal.btnSoft).padding(16.dp)) {
             BasicTextField(
                 value = name, onValueChange = { name = it }, singleLine = true,
                 textStyle = TextStyle(color = pal.text, fontSize = 18.sp), cursorBrush = SolidColor(NotesBlue),
                 modifier = Modifier.fillMaxWidth(),
                 decorationBox = { inner ->
-                    if (name.isEmpty()) Text("Notebook name", color = pal.muted, fontSize = 18.sp)
+                    if (name.isEmpty()) Text("Folder name", color = pal.muted, fontSize = 18.sp)
                     inner()
                 },
             )
@@ -144,7 +150,7 @@ fun EditNotebook(pal: Pal, nb: Notebook, onClose: () -> Unit, onDeleted: () -> U
         if (nb.id.isNotEmpty()) {
             val cur = Store.notebooks.firstOrNull { it.id == nb.id } ?: nb
             Spacer(Modifier.height(12.dp))
-            GhostPill(if (cur.locked) "Remove notebook lock" else if (Gate.available()) "Lock notebook" else "Set a phone lock first", pal) {
+            GhostPill(if (cur.locked) "Remove folder lock" else if (Gate.available()) "Lock folder" else "Set a phone lock first", pal) {
                 if (cur.locked) Gate.require("Remove lock") { Store.setNotebookLocked(nb.id, false); onClose() }
                 else if (Gate.available()) { Store.setNotebookLocked(nb.id, true); onClose() }
             }
@@ -156,7 +162,7 @@ fun EditNotebook(pal: Pal, nb: Notebook, onClose: () -> Unit, onDeleted: () -> U
                 onClose()
             })
             if (nb.id.isNotEmpty()) {
-                GhostPill("Delete", pal, color = pal.danger) { Store.deleteNotebook(nb.id); onDeleted(); onClose() }
+                GhostPill("Delete", pal, color = pal.danger) { askDelete = true }
             }
         }
     }
@@ -177,9 +183,9 @@ fun ConfirmSheet(pal: Pal, title: String, body: String, action: String, onConfir
 @Composable
 fun MoveSheet(pal: Pal, onClose: () -> Unit, onPick: (String?) -> Unit) {
     GlassSheet(pal, onClose) {
-        SheetTitle("Move to notebook", pal)
+        SheetTitle("Move to folder", pal)
         @Composable
-        fun row(label: String, id: String?) {
+        fun row(label: String, id: String?, tint: Color) {
             val src = remember { MutableInteractionSource() }
             Row(
                 Modifier.fillMaxWidth().pressScale(src).clip(RoundedCornerShape(14.dp))
@@ -192,7 +198,7 @@ fun MoveSheet(pal: Pal, onClose: () -> Unit, onPick: (String?) -> Unit) {
                 Text(label, color = pal.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
             }
         }
-        row("No notebook", null)
-        Store.notebooks.forEach { row(it.name, it.id) }
+        row("No folder", null, pal.muted)
+        Store.notebooks.forEach { row(it.name, it.id, folderColor(it)) }
     }
 }

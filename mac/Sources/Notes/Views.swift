@@ -60,7 +60,7 @@ private func sectionTitle(_ s: NavSection, _ store: Store) -> String {
     case .locked: return "Locked notes"
     case .attachments: return "Attachments"
     case .trash: return "Trash"
-    case .notebook(let id): return store.notebooks.first { $0.id == id }?.name ?? "Notebook"
+    case .notebook(let id): return store.notebooks.first { $0.id == id }?.name ?? "Folder"
     }
 }
 
@@ -124,6 +124,7 @@ struct ContentView: View {
 
 private struct NavRow: View {
     let g: G
+    var tint: Color? = nil
     let title: String
     var count: Int? = nil
     let selected: Bool
@@ -133,7 +134,7 @@ private struct NavRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                Glyph(g: g, size: 21, color: Palette.ink, active: hover)
+                Glyph(g: g, size: 21, color: tint ?? Palette.ink, active: hover)
                 Text(title)
                     .font(.system(size: 14, weight: selected ? .semibold : .medium))
                     .foregroundStyle(Palette.ink)
@@ -160,6 +161,7 @@ struct Sidebar: View {
     @Binding var openId: String?
     @Binding var showSync: Bool
     @Binding var showNewNotebook: Bool
+    @Local private var deleteAsk: Notebook? = nil
     @Binding var showSettings: Bool
     @ObservedObject private var sync = SyncEngine.shared
 
@@ -233,28 +235,37 @@ struct Sidebar: View {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(store.notebooks) { nb in
-                        NavRow(g: nb.locked ? .lock : .book, title: nb.name,
+                        NavRow(g: nb.locked ? .lock : .folder, tint: nb.locked ? nil : folderColor(nb), title: nb.name,
                                count: live.filter { $0.notebookId == nb.id }.count,
                                selected: section == .notebook(nb.id)) {
-                            if nb.locked { Gate.require("Unlock the notebook \(nb.name)") { section = .notebook(nb.id) } }
+                            if nb.locked { Gate.require("Unlock the folder \(nb.name)") { section = .notebook(nb.id) } }
                             else { section = .notebook(nb.id) }
                         }
                             .contextMenu {
                                 if nb.locked {
-                                    Button("Remove notebook lock") {
+                                    Button("Remove folder lock") {
                                         Gate.require("Remove the lock from \(nb.name)") { store.setNotebookLocked(nb.id, false) }
                                     }
                                 } else if Gate.available() {
-                                    Button("Lock notebook") { store.setNotebookLocked(nb.id, true) }
+                                    Button("Lock folder") { store.setNotebookLocked(nb.id, true) }
                                 }
-                                Button("Delete notebook") {
-                                    if section == .notebook(nb.id) { section = .all }
-                                    store.deleteNotebook(nb.id)
-                                }
+                                Button("Delete folder\u{2026}", role: .destructive) { deleteAsk = nb }
                             }
                     }
-                    NavRow(g: .plus, title: "New notebook", selected: false) { showNewNotebook = true }
+                    NavRow(g: .plus, title: "New folder", selected: false) { showNewNotebook = true }
                 }
+            }
+            .alert("Delete \(deleteAsk?.name ?? "")?", isPresented: Binding(get: { deleteAsk != nil }, set: { if !$0 { deleteAsk = nil } })) {
+                Button("Delete", role: .destructive) {
+                    if let nb = deleteAsk {
+                        if section == .notebook(nb.id) { section = .all }
+                        store.deleteNotebook(nb.id)
+                    }
+                    deleteAsk = nil
+                }
+                Button("Cancel", role: .cancel) { deleteAsk = nil }
+            } message: {
+                Text("Its notes stay in All notes, outside any folder.")
             }
             Spacer(minLength: 8)
             VStack(spacing: 2) {
@@ -669,7 +680,7 @@ struct Library: View {
             Button("Merge") { if let f = mergeFrom, let t = mergeTo { store.mergeNotebook(f, into: t) }; mergeFrom = nil; mergeTo = nil }
             Button("Cancel", role: .cancel) { mergeFrom = nil; mergeTo = nil }
         } message: {
-            Text("Every note in it moves to the other notebook, and it is deleted.")
+            Text("Every note in it moves to the other folder, and it is deleted.")
         }
         .alert("Details", isPresented: $showDetails) {
             Button("Done", role: .cancel) {}
@@ -690,7 +701,7 @@ struct Library: View {
         if list.count == 1, let n = list.first {
             let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short
             let nb = store.notebooks.first { $0.id == n.notebookId }?.name ?? "No notebook"
-            return "\(n.title.isEmpty ? "Untitled" : n.title)\nNotebook: \(nb)\nCreated: \(f.string(from: Date(timeIntervalSince1970: Double(n.createdAt) / 1000)))\nChanged: \(f.string(from: Date(timeIntervalSince1970: Double(n.updatedAt) / 1000)))\nWords: \(words(n))\nFiles: \(store.attachments(of: n.id).count)"
+            return "\(n.title.isEmpty ? "Untitled" : n.title)\nFolder: \(nb)\nCreated: \(f.string(from: Date(timeIntervalSince1970: Double(n.createdAt) / 1000)))\nChanged: \(f.string(from: Date(timeIntervalSince1970: Double(n.updatedAt) / 1000)))\nWords: \(words(n))\nFiles: \(store.attachments(of: n.id).count)"
         }
         return "\(list.count) notes, \(list.reduce(0) { $0 + words($1) }) words"
     }
@@ -758,7 +769,7 @@ struct Library: View {
                 SlimAction(g: .trash, title: "Delete forever", danger: true, disabled: none) { confirmForever = true }
             } else {
                 Menu {
-                    Button("No notebook") { move(to: nil) }
+                    Button("No folder") { move(to: nil) }
                     ForEach(store.notebooks) { nb in Button(nb.name) { move(to: nb.id) } }
                 } label: { SlimLabel(g: .book, title: "Move", tint: none ? Mac.muted : Palette.ink) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(none)
@@ -869,8 +880,8 @@ struct NewNotebookSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("New notebook").font(.system(size: 18, weight: .semibold))
-            TextField("Notebook name", text: $name)
+            Text("New folder").font(.system(size: 18, weight: .semibold))
+            TextField("Folder name", text: $name)
                 .textFieldStyle(.plain).font(.system(size: 15))
                 .padding(.horizontal, 12).frame(height: 40)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
@@ -1186,7 +1197,7 @@ struct EditorView: View {
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
             }
             VStack(alignment: .leading, spacing: 8) {
-                caption("Notebook")
+                caption("Folder")
                 Menu {
                     Button("No notebook") { edit { $0.notebookId = nil } }
                     ForEach(store.notebooks) { nb in Button(nb.name) { edit { $0.notebookId = nb.id } } }

@@ -326,7 +326,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                                             if (t != null) {
                                                 val ids = selected + n.id
                                                 ids.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = t)) } }
-                                                note = "Moved to ${Store.notebooks.firstOrNull { it.id == t }?.name ?: "notebook"}"
+                                                note = "Moved to ${Store.notebooks.firstOrNull { it.id == t }?.name ?: "folder"}"
                                                 endSelect()
                                             }
                                             dragNote = null
@@ -461,7 +461,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             if (list.size == 1) {
                 val n = list[0]
                 val nb = Store.notebooks.firstOrNull { it.id == n.notebookId }?.name ?: "No notebook"
-                listOf("Title" to n.title.ifBlank { "Untitled" }, "Notebook" to nb, "Created" to fmt.format(Date(n.createdAt)),
+                listOf("Title" to n.title.ifBlank { "Untitled" }, "Folder" to nb, "Created" to fmt.format(Date(n.createdAt)),
                     "Changed" to fmt.format(Date(n.updatedAt)), "Words" to "${n.body.split(Regex("\\s+")).count { it.isNotBlank() }}",
                     "Files" to "${Store.attachmentsOf(n.id).size}").forEach { (k, v) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -475,7 +475,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             Box(Modifier.height(12.dp))
             PrimaryPill("Done", { details = false })
         }
-        LaunchedEffect(note) { if (note.isNotEmpty()) { delay(1800); note = "" } }
+        LaunchedEffect(note) { if (note.isNotEmpty()) { delay(2200); note = "" } }
         AnimatedVisibility(
             note.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 90.dp),
             enter = fadeIn(tween(180)), exit = fadeOut(tween(160)),
@@ -525,6 +525,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             pal, onClose = { moving = false },
             onPick = { nb ->
                 selected.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = nb)) } }
+                note = if (nb == null) "Removed from folder" else "Moved to ${Store.notebooks.firstOrNull { it.id == nb }?.name ?: "folder"}"
                 moving = false
                 endSelect()
             },
@@ -750,7 +751,7 @@ private fun SideMenu(
                         .clip(RoundedCornerShape(22.dp)).background(pal.btnSoft)
                         .clickable(interactionSource = src, indication = null, onClick = onManage),
                     contentAlignment = Alignment.Center,
-                ) { Text("Manage notebooks", color = pal.text, fontWeight = FontWeight.SemiBold) }
+                ) { Text("Manage folders", color = pal.text, fontWeight = FontWeight.SemiBold) }
             }
             val sync = remember { MutableInteractionSource() }
             val syncPressed by sync.collectIsPressedAsState()

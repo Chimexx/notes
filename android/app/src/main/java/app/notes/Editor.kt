@@ -156,7 +156,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         delay(1500)
         if (!live.locked && !askPrefs.getBoolean(id, false) && Gate.available() && looksPrivate(body.text)) askLock = true
     }
-    LaunchedEffect(toast) { if (toast.isNotEmpty()) { delay(2600); toast = "" } }
+    LaunchedEffect(toast) { if (toast.isNotEmpty()) { delay(2200); toast = "" } }
 
     val nbName = Store.notebooks.firstOrNull { it.id == live.notebookId }?.name ?: "No notebook"
     val date = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(live.updatedAt))
@@ -314,7 +314,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                             .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
                     ) {
-                        val heading = when (popup) { "colors" -> "Label and paper"; "notebook" -> "Move to notebook"; "tags" -> "Tags"; else -> "This note" }
+                        val heading = when (popup) { "colors" -> "Label and paper"; "notebook" -> "Move to folder"; "tags" -> "Tags"; else -> "This note" }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text(heading, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = EditorMuted, modifier = Modifier.weight(1f))
                             IconBtn(G.Close, CardInk) { popup = "" }
@@ -361,7 +361,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                                 }
                                 else -> {
                                     PopupItem("Label and paper color") { popup = "colors" }
-                                    PopupItem("Move to notebook") { popup = "notebook" }
+                                    PopupItem("Move to folder") { popup = "notebook" }
                                     PopupItem("Version history") { popup = ""; save(); onHistory(id) }
                                     PopupItem(if (live.tags.isBlank()) "Add tags" else "Edit tags") { popup = "tags" }
                                     if (remember(body.text) { body.text.contains(Regex("(?m)^\\s*[-*] \\[[ xX]\\] ")) }) {
