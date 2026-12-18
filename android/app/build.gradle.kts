@@ -21,9 +21,9 @@ android {
             val path = System.getenv("KEYSTORE_PATH")
             if (path != null && file(path).exists()) {
                 storeFile = file(path)
-                storePassword = System.getenv("KEYSTORE_PASSWORD").trim()
-                keyAlias = System.getenv("KEY_ALIAS").trim()
-                keyPassword = System.getenv("KEY_PASSWORD").trim()
+                storePassword = System.getenv("KEYSTORE_PASSWORD").trim().trim()
+                keyAlias = System.getenv("KEY_ALIAS").trim().trim()
+                keyPassword = System.getenv("KEY_PASSWORD").trim().trim()
             }
         }
     }
