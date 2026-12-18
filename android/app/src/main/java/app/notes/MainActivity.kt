@@ -25,7 +25,7 @@ val Screen = Color(0xFF0E1116)
 class MainActivity : ComponentActivity() {
     private val authLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         try {
-            val res = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(r.data)
+            val res = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(r.data!!)
             Sync.onAuthorized(res.toGoogleSignInAccount()?.email)
         } catch (e: Exception) {
             Sync.status = "Sign-in cancelled"
