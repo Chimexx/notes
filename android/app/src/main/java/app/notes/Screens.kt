@@ -247,6 +247,13 @@ fun SettingsScreen(onBack: () -> Unit) {
     val pal = LocalPal.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var mdNote by remember { androidx.compose.runtime.mutableStateOf("") }
+    val importer = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> if (uris.isNotEmpty()) { val n = MdFiles.importFiles(context, uris); mdNote = "Imported $n ${if (n == 1) "note" else "notes"}" } }
+    val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { tree -> if (tree != null) { val n = MdFiles.exportAll(context, tree); mdNote = "Exported $n ${if (n == 1) "note" else "notes"}" } }
     Box(Modifier.fillMaxSize().background(pal.screen)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
             ScreenHeader("Settings", pal, onBack)
@@ -259,6 +266,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
                 if (Sync.signedIn) {
                     SettingRow(G.Close, "Sign out", "Your notes stay on this phone", pal) { SmallPill("Sign out", pal) { Sync.signOut(context) } }
+                }
+            }
+            Text("Markdown files", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
+            Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(pal.card).padding(horizontal = 16.dp, vertical = 6.dp)) {
+                SettingRow(G.Down, "Import", mdNote.ifBlank { "Bring in .md or .txt files as notes" }, pal) {
+                    SmallPill("Choose files", pal) { importer.launch(arrayOf("text/markdown", "text/plain", "text/*", "application/octet-stream")) }
+                }
+                SettingRow(G.Up, "Export all notes", "One .md file per note, into a folder you pick", pal) {
+                    SmallPill("Export", pal) { Gate.require("Export all notes") { exporter.launch(null) } }
                 }
             }
             Text("Appearance", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))

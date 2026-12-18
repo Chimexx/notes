@@ -184,9 +184,39 @@ struct Sidebar: View {
             guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
             var n = store.create(notebookId: notebookId(section))
             n.title = f.deletingPathExtension().lastPathComponent
-            n.body = text
+            n.body = text.replacingOccurrences(of: "\r\n", with: "\n")
+            if let first = n.body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first, first.hasPrefix("# ") {
+                n.title = String(first.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+                n.body = String(n.body.drop(while: { $0 != "\n" }).drop(while: { $0 == "\n" }))
+            }
             store.update(n)
         }
+    }
+
+    /// Writes every note that is not in the Trash as its own .md file in a folder the person picks.
+    private func exportAllMarkdown() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Export here"
+        panel.message = "Choose a folder for your notes as .md files"
+        guard panel.runModal() == .OK, let dir = panel.url else { return }
+        let run = {
+            var used = Set<String>()
+            for n in store.notes where n.trashedAt == nil {
+                let first = n.body.split(separator: "\n").first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }).map(String.init) ?? "Untitled"
+                var base = (n.title.isEmpty ? first.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) : n.title)
+                    .components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n")).joined(separator: " ")
+                    .trimmingCharacters(in: .whitespaces)
+                if base.isEmpty { base = "Untitled" }
+                var name = base, k = 2
+                while !used.insert(name.lowercased()).inserted { name = "\(base) \(k)"; k += 1 }
+                let text = (n.title.isEmpty || n.body.hasPrefix("# ")) ? n.body : "# \(n.title)\n\n\(n.body)"
+                try? text.write(to: dir.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8)
+            }
+        }
+        if Gate.available() { Gate.require("Export all notes", run) } else { run() }
     }
 
     private var syncLine: String {
@@ -234,6 +264,7 @@ struct Sidebar: View {
             Spacer(minLength: 8)
             VStack(spacing: 2) {
                 NavRow(g: .down, title: "Import", selected: false, action: importMarkdown)
+                NavRow(g: .up, title: "Export all", selected: false, action: exportAllMarkdown)
                 NavRow(g: .gear, title: "Settings", selected: false) { showSettings = true }
                 SyncLine(text: syncLine) { showSync = true }
             }
