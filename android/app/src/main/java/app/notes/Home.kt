@@ -223,11 +223,17 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 
     val listState = rememberLazyListState()
     val haze = remember { HazeState() }
-    val stuck by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex >= 1 } }
     val blurRadius by animateDpAsState(if (menu || manage || editNotebook != null) 10.dp else 0.dp, tween(240), label = "blur")
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val stuckGap by animateDpAsState(if (stuck) top + 8.dp else 0.dp, tween(160), label = "stuckGap")
+    // The colour bar scrolls with the list until it reaches the status bar, then a pinned copy takes over.
+    val pinAt = with(LocalDensity.current) { (top - 6.dp).toPx() }
+    val stuck by remember(pinAt) {
+        androidx.compose.runtime.derivedStateOf {
+            val pill = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 1 }
+            if (pill == null) listState.firstVisibleItemIndex > 1 else pill.offset <= pinAt
+        }
+    }
     val stamp = "$section/$colorFilter"
     val entries = buildEntries(notes, SortState.mode)
 
@@ -236,7 +242,8 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 12.dp, bottom = bottom + 110.dp),
-                modifier = Modifier.fillMaxSize(),
+                // One blur source: the whole list. The bars float above it and blur what scrolls beneath.
+                modifier = Modifier.fillMaxSize().haze(haze),
             ) {
                 item {
                     // Both headings share one height, so entering select mode does not shift the notes.
@@ -268,13 +275,13 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     }
                     }
                 }
-                stickyHeader {
-                    Box(Modifier.padding(top = stuckGap)) {
-                        FilterPill(pal, haze, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
+                item {
+                    Box(Modifier.graphicsLayer { alpha = if (stuck) 0f else 1f }) {
+                        FilterPill(pal, null, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
                     }
                 }
                 if (section == "all" && colorFilter == 0 && Store.notebooks.isNotEmpty()) item {
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().haze(haze)) {
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val folderW = (maxWidth - 30.dp) / 4
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -319,9 +326,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 items(entries) { e ->
                     when (e) {
                         is Entry.Heading -> Text(e.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = pal.text,
-                            modifier = Modifier.fillMaxWidth().haze(haze).padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp))
+                            modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp))
                         is Entry.Cards -> Row(
-                            Modifier.fillMaxWidth().haze(haze).padding(bottom = 14.dp),
+                            Modifier.fillMaxWidth().padding(bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             e.notes.forEachIndexed { i, n ->
@@ -351,6 +358,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 }
             }
 
+            if (stuck) Box(Modifier.align(Alignment.TopCenter).padding(start = 14.dp, end = 14.dp, top = top - 6.dp)) {
+                FilterPill(pal, haze, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
+            }
             AnimatedVisibility(
                 selectMode, Modifier.align(Alignment.BottomCenter),
                 enter = fadeIn(tween(180)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 3 },
@@ -560,10 +570,10 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 // ---------- the sticky glass pill: menu button, All, six colour dots ----------
 
 @Composable
-private fun FilterPill(pal: Pal, haze: HazeState, filter: Int, onMenu: () -> Unit, onPick: (Int) -> Unit) {
+private fun FilterPill(pal: Pal, haze: HazeState?, filter: Int, onMenu: () -> Unit, onPick: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)
-            .frosted(RoundedCornerShape(26.dp), pal, haze)
+            .then(if (haze != null) Modifier.frosted(RoundedCornerShape(26.dp), pal, haze) else Modifier.glass(RoundedCornerShape(26.dp), pal))
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
