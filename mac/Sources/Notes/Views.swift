@@ -221,8 +221,7 @@ struct Sidebar: View {
         .padding(.top, 38).padding(.bottom, 14).padding(.horizontal, 10)
         .frame(width: 236)
         .frame(maxHeight: .infinity, alignment: .top)
-        .panel()
-        .padding(.leading, 10).padding(.vertical, 10)
+        .flatPanel(.trailing)
     }
 }
 
@@ -270,8 +269,7 @@ struct Rail: View {
         .padding(.top, 38).padding(.bottom, 14)
         .frame(width: 72)
         .frame(maxHeight: .infinity, alignment: .top)
-        .panel()
-        .padding(.leading, 10).padding(.vertical, 10)
+        .flatPanel(.trailing)
     }
 }
 
@@ -328,8 +326,10 @@ private struct FlapShape: Shape {
 struct NoteTile: View {
     let note: Note
     let height: CGFloat
+    var delay: Double = 0
     let action: () -> Void
     @Local private var hover = false
+    @Local private var shown = false
 
     var body: some View {
         let paper = Palette.paper[note.paper % Palette.paper.count]
@@ -354,7 +354,6 @@ struct NoteTile: View {
                         .clipped()
                 }
                 .frame(height: height)
-                .shadow(color: .black.opacity(hover ? 0.14 : 0.05), radius: hover ? 10 : 3, y: hover ? 5 : 1)
                 VStack(spacing: 2) {
                     Text(note.title.isEmpty ? "Untitled" : note.title)
                         .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
@@ -367,12 +366,14 @@ struct NoteTile: View {
                 }
             }
             .contentShape(Rectangle())
-            .scaleEffect(hover ? 1.04 : 1)
-            .offset(y: hover ? -4 : 0)
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
-        .animation(.spring(response: 0.32, dampingFraction: 0.6), value: hover)
+        .animation(.easeOut(duration: 0.22), value: hover)
+        .opacity(shown ? 1 : 0.5)
+        .scaleEffect(shown ? 1 : 0.97)
+        .offset(y: shown ? 0 : 8)
+        .onAppear { withAnimation(.easeOut(duration: 0.28).delay(delay)) { shown = true } }
     }
 }
 
@@ -443,7 +444,9 @@ struct Library: View {
 
     private func grid(_ notes: [Note], columns: Int, height: CGFloat) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columns), spacing: 16) {
-            ForEach(notes) { n in NoteTile(note: n, height: height) { open(n.id) } }
+            ForEach(Array(notes.enumerated()), id: \.element.id) { i, n in
+                NoteTile(note: n, height: height, delay: Double(min(i, 24)) * 0.025) { open(n.id) }
+            }
         }
     }
 
@@ -606,8 +609,7 @@ struct NoteListColumn: View {
         }
         .frame(width: 272)
         .frame(maxHeight: .infinity, alignment: .top)
-        .panel()
-        .padding(.leading, 8).padding(.vertical, 10)
+        .flatPanel(.trailing)
     }
 
     private struct ListRow: View {
@@ -734,8 +736,6 @@ struct EditorView: View {
                         .frame(width: 44, height: 44)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .padding(.leading, 8).padding(.vertical, 10)
 
             inspector(n)
         }
@@ -816,7 +816,6 @@ struct EditorView: View {
         .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 16)
         .frame(width: 248)
         .frame(maxHeight: .infinity, alignment: .top)
-        .panel()
-        .padding(.horizontal, 8).padding(.vertical, 10)
+        .flatPanel(.leading)
     }
 }

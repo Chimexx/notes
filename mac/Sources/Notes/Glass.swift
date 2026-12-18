@@ -34,3 +34,13 @@ extension View {
     /// A floating Liquid Glass panel (sidebar, rail, note list, inspector).
     func panel() -> some View { glass(RoundedRectangle(cornerRadius: 22, style: .continuous)) }
 }
+
+extension View {
+    /// A full-height, square-cornered translucent column with a hairline on one side (the design's four sections).
+    func flatPanel(_ edge: Edge) -> some View {
+        background(.regularMaterial)
+            .overlay(alignment: edge == .trailing ? .trailing : .leading) {
+                Rectangle().fill(Mac.border).frame(width: 1)
+            }
+    }
+}
