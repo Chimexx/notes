@@ -18,12 +18,13 @@ func visibleNotes(_ store: Store, _ section: NavSection, colorFilter: Int, query
         case .favorites: inSection = n.trashedAt == nil && n.favorite
         case .quick: inSection = n.trashedAt == nil && n.quick
         case .locked: inSection = n.trashedAt == nil && store.isLocked(n)
-        case .attachments: inSection = false   // arrives with attachments
+        case .attachments: inSection = n.trashedAt == nil && store.attachments.contains { $0.noteId == n.id }
         case .notebook(let id): inSection = n.trashedAt == nil && n.notebookId == id
         }
         let matchesColor = colorFilter == 0 || n.label == colorFilter
         let matchesQuery = query.isEmpty
             || n.title.localizedCaseInsensitiveContains(query)
+            || n.tags.localizedCaseInsensitiveContains(query)
             || (!store.isLocked(n) && n.body.localizedCaseInsensitiveContains(query))
         return inSection && matchesColor && matchesQuery
     }
@@ -71,7 +72,7 @@ private let labelNames = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"]
 // MARK: - Root
 
 struct ContentView: View {
-    @StateObject private var store = Store()
+    @StateObject private var store = Store.shared
     @Local private var section: NavSection = .all
     @Local private var openId: String? = nil
     @Local private var showSync = false
@@ -590,7 +591,8 @@ struct Library: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    if notes.isEmpty {
+                    if !query.isEmpty { FileHits(store: store, query: query, open: open) }
+                    if notes.isEmpty && (query.isEmpty || fileHitCount(store, query) == 0) {
                         Text(section == .trash ? "Trash is empty." : "No notes here yet. Press New note to start one.")
                             .font(.system(size: 14)).foregroundStyle(Mac.muted).padding(.top, 40)
                     }
@@ -885,6 +887,13 @@ struct EditorView: View {
         if blank { store.deleteForever(id) } else { save() }
     }
 
+    private func attachFiles() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = ["png", "jpg", "jpeg", "heic", "webp", "pdf"].compactMap { UTType(filenameExtension: $0) }
+        p.allowsMultipleSelection = true
+        if p.runModal() == .OK { for u in p.urls { Attachments.add(u, noteId: id, store: store) } }
+    }
+
     private func exportMarkdown() {
         let panel = NSSavePanel()
         let base = title.isEmpty ? "Untitled" : title
@@ -929,6 +938,7 @@ struct EditorView: View {
                     textTool("H") { actions.prefix("# ") }
                     textTool("B", bold: true) { actions.wrap("**") }
                     IconButton(g: .code, tint: Palette.paperInk, help: "Code") { actions.code() }
+                    IconButton(g: .image, tint: Palette.paperInk, help: "Add a picture or PDF") { attachFiles() }
                     Spacer()
                     IconButton(g: .undo, tint: Palette.paperInk, help: "Undo") { actions.undo() }
                     IconButton(g: .redo, tint: Palette.paperInk, help: "Redo") { actions.redo() }
@@ -944,6 +954,7 @@ struct EditorView: View {
                         guard (note?.title ?? "").isEmpty, (note?.body ?? "").isEmpty else { return }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focusTitleField() }
                     }
+                AttachmentRow(store: store, noteId: id).padding(.horizontal, 44).padding(.top, 6)
                 MarkdownEditor(text: $bodyText, actions: actions)
                     .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
@@ -1029,6 +1040,14 @@ struct EditorView: View {
                         .buttonStyle(PressStyle())
                     }
                 }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                caption("Tags")
+                TextField("Tags, separated by commas", text: Binding(get: { n?.tags ?? "" }, set: { t in edit { $0.tags = t } }))
+                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 10).frame(height: 36)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
             }
             VStack(alignment: .leading, spacing: 8) {
                 caption("Notebook")
@@ -1215,5 +1234,77 @@ struct HistoryView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Button("") { onClose() }.keyboardShortcut(.escape, modifiers: []).opacity(0))
+    }
+}
+
+
+// MARK: - Search inside pictures and PDFs
+
+struct FileHit: Identifiable {
+    var id: String
+    var attachment: Attachment
+    var noteTitle: String
+    var snippet: String
+    var page: Int
+}
+
+func fileHits(_ store: Store, _ query: String) -> [FileHit] {
+    let q = query.trimmingCharacters(in: .whitespaces)
+    if q.isEmpty { return [] }
+    var out: [FileHit] = []
+    for a in store.attachments {
+        guard let n = store.note(a.noteId), n.trashedAt == nil, !store.isLocked(n) else { continue }
+        let pages = a.ocr.components(separatedBy: "\u{0C}")
+        var page = 0
+        var snippet = ""
+        for (i, t) in pages.enumerated() {
+            if let r = t.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) {
+                let s = t.index(r.lowerBound, offsetBy: -30, limitedBy: t.startIndex) ?? t.startIndex
+                let e = t.index(r.upperBound, offsetBy: 40, limitedBy: t.endIndex) ?? t.endIndex
+                snippet = t[s..<e].replacingOccurrences(of: "\n", with: " "); page = i + 1; break
+            }
+        }
+        if snippet.isEmpty && !a.name.localizedCaseInsensitiveContains(q) { continue }
+        out.append(FileHit(id: a.id, attachment: a, noteTitle: n.title.isEmpty ? "Untitled" : n.title, snippet: snippet, page: page))
+    }
+    return out
+}
+
+func fileHitCount(_ store: Store, _ query: String) -> Int { fileHits(store, query).count }
+
+struct FileHits: View {
+    @ObservedObject var store: Store
+    let query: String
+    let open: (String) -> Void
+
+    var body: some View {
+        let hits = fileHits(store, query)
+        if !hits.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("In pictures and PDFs").font(.system(size: 13, weight: .semibold)).foregroundStyle(Mac.muted)
+                ForEach(hits) { h in
+                    Button(action: { open(h.attachment.noteId) }) {
+                        HStack(spacing: 12) {
+                            if let img = NSImage(contentsOf: Attachments.thumbURL(h.attachment)) {
+                                Image(nsImage: img).resizable().scaledToFill().frame(width: 54, height: 54)
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(h.attachment.isPdf ? (h.page > 0 ? "PDF, page \(h.page)" : "PDF") : "Image in \(h.noteTitle)")
+                                    .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                                if !h.snippet.isEmpty {
+                                    Text((h.attachment.isPdf ? "" : "Text in the picture: ") + h.snippet)
+                                        .font(.system(size: 13)).foregroundStyle(Mac.muted).lineLimit(2)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
+                        .glass(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+        }
     }
 }

@@ -299,7 +299,69 @@ final class SyncEngine: ObservableObject {
         }
         // 5. notebooks
         try await syncNotebooks(api, db, folder!, byName["notebooks.json"])
+        try await syncAttachments(api, db, folder!, byName)
         store.reload()
+    }
+
+    /// Same layout as the phone: attachments.json lists them, att-<blob>.<ext> is the file, att-<blob>-t.jpg its thumbnail.
+    private func syncAttachments(_ api: DriveClient, _ db: Database, _ folder: String, _ byName: [String: RFile]) async throws {
+        var local: [String: Attachment] = [:]
+        for a in db.attachments(includeDeleted: true) { local[a.id] = a }
+        var remoteRows: [String: Attachment] = [:]
+        let index = byName["attachments.json"]
+        if let index {
+            let text = try await api.download(index.id)
+            if let arr = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] {
+                for o in arr {
+                    guard let id = o["id"] as? String, let noteId = o["noteId"] as? String, let blob = o["blob"] as? String else { continue }
+                    func n(_ k: String) -> Int64 { (o[k] as? NSNumber)?.int64Value ?? 0 }
+                    remoteRows[id] = Attachment(id: id, noteId: noteId, blob: blob, name: o["name"] as? String ?? "", mime: o["mime"] as? String ?? "",
+                                                size: n("size"), pages: Int(n("pages")), w: Int(n("w")), h: Int(n("h")), ext: o["ext"] as? String ?? "",
+                                                updated: n("updated"), deleted: o["deleted"] as? Bool ?? false, ocr: o["ocr"] as? String ?? "")
+                }
+            }
+        }
+        var merged = local
+        for (id, r) in remoteRows { if let l = merged[id] { if r.updated > l.updated { merged[id] = r } } else { merged[id] = r } }
+        for (id, r) in merged where local[id] != r { db.saveAttachment(r) }
+
+        var names = byName
+        let live = merged.values.filter { !$0.deleted }
+        for a in live {
+            let full = "att-\(a.blob).\(a.ext)", thumb = "att-\(a.blob)-t.jpg"
+            if names[full] == nil, let data = try? Data(contentsOf: Attachments.fullURL(a)) {
+                names[full] = try await api.createBytes(folder: folder, name: full, data: data, mime: a.mime)
+            }
+            if names[thumb] == nil, let data = try? Data(contentsOf: Attachments.thumbURL(a)) {
+                names[thumb] = try await api.createBytes(folder: folder, name: thumb, data: data, mime: "image/jpeg")
+            }
+            if !FileManager.default.fileExists(atPath: Attachments.thumbURL(a).path), let rf = names[thumb] {
+                try? await api.downloadBytes(rf.id).write(to: Attachments.thumbURL(a))
+            }
+        }
+        // files nobody refers to any more
+        let used = Set(live.flatMap { ["att-\($0.blob).\($0.ext)", "att-\($0.blob)-t.jpg"] })
+        for (name, rf) in names where name.hasPrefix("att-") && !used.contains(name) { try await api.delete(rf.id) }
+
+        if merged != remoteRows {
+            let arr: [[String: Any]] = merged.values.sorted { $0.id < $1.id }.map {
+                ["id": $0.id, "noteId": $0.noteId, "blob": $0.blob, "name": $0.name, "mime": $0.mime, "size": $0.size, "pages": $0.pages,
+                 "w": $0.w, "h": $0.h, "ext": $0.ext, "updated": $0.updated, "deleted": $0.deleted, "ocr": $0.ocr]
+            }
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: arr), as: UTF8.self)
+            if let index { _ = try await api.update(id: index.id, name: index.name, content: text, mime: "application/json") }
+            else { _ = try await api.create(folder: folder, name: "attachments.json", content: text, mime: "application/json") }
+        }
+    }
+
+    /// Downloads the full file the first time someone opens an attachment that arrived from another device.
+    func fetchFull(_ a: Attachment) async -> Bool {
+        if FileManager.default.fileExists(atPath: Attachments.fullURL(a).path) { return true }
+        guard let folder = UserDefaults.standard.string(forKey: "driveFolder"), let t = try? await validToken() else { return false }
+        let api = DriveClient(token: t)
+        guard let files = try? await api.list(folder: folder), let rf = files.first(where: { $0.name == "att-\(a.blob).\(a.ext)" }),
+              let data = try? await api.downloadBytes(rf.id) else { return false }
+        return (try? data.write(to: Attachments.fullURL(a))) != nil
     }
 
     private func syncNotebooks(_ api: DriveClient, _ db: Database, _ folder: String, _ file: RFile?) async throws {

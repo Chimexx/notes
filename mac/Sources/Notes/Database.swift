@@ -28,9 +28,33 @@ final class Database {
         run("ALTER TABLE notes ADD COLUMN drive_id TEXT")
         run("ALTER TABLE notes ADD COLUMN remote_mod TEXT")
         run("ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+        run("ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
         run("ALTER TABLE notebooks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
         run("CREATE TABLE IF NOT EXISTS tombstones(drive_id TEXT PRIMARY KEY)")
         run("CREATE TABLE IF NOT EXISTS versions(note_id TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(note_id, at))")
+        run("""
+        CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, note_id TEXT NOT NULL, blob TEXT NOT NULL, name TEXT NOT NULL,
+          mime TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, pages INTEGER NOT NULL DEFAULT 0, w INTEGER NOT NULL DEFAULT 0,
+          h INTEGER NOT NULL DEFAULT 0, ext TEXT NOT NULL, updated INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ocr TEXT NOT NULL DEFAULT '')
+        """)
+    }
+
+    // MARK: attachments
+
+    func attachments(includeDeleted: Bool = false) -> [Attachment] {
+        var out: [Attachment] = []
+        query("SELECT id,note_id,blob,name,mime,size,pages,w,h,ext,updated,deleted,ocr FROM attachments" + (includeDeleted ? "" : " WHERE deleted = 0") + " ORDER BY updated") { s in
+            out.append(Attachment(id: text(s, 0), noteId: text(s, 1), blob: text(s, 2), name: text(s, 3), mime: text(s, 4),
+                                  size: sqlite3_column_int64(s, 5), pages: Int(sqlite3_column_int64(s, 6)), w: Int(sqlite3_column_int64(s, 7)),
+                                  h: Int(sqlite3_column_int64(s, 8)), ext: text(s, 9), updated: sqlite3_column_int64(s, 10),
+                                  deleted: sqlite3_column_int64(s, 11) == 1, ocr: text(s, 12)))
+        }
+        return out
+    }
+
+    func saveAttachment(_ a: Attachment) {
+        run("INSERT OR REPLACE INTO attachments(id,note_id,blob,name,mime,size,pages,w,h,ext,updated,deleted,ocr) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            [a.id, a.noteId, a.blob, a.name, a.mime, a.size, a.pages, a.w, a.h, a.ext, a.updated, a.deleted, a.ocr])
     }
 
     private func bind(_ stmt: OpaquePointer?, _ values: [Any?]) {
@@ -70,7 +94,7 @@ final class Database {
     func allNotes() -> [Note] {
         var out: [Note] = []
         query("""
-        SELECT id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked
+        SELECT id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked,tags
         FROM notes ORDER BY updated_at DESC
         """) { s in
             out.append(Note(
@@ -80,7 +104,8 @@ final class Database {
                 favorite: sqlite3_column_int64(s, 6) == 1, quick: sqlite3_column_int64(s, 7) == 1,
                 trashedAt: sqlite3_column_type(s, 8) == SQLITE_NULL ? nil : sqlite3_column_int64(s, 8),
                 createdAt: sqlite3_column_int64(s, 9), updatedAt: sqlite3_column_int64(s, 10),
-                locked: sqlite3_column_int64(s, 11) == 1
+                locked: sqlite3_column_int64(s, 11) == 1,
+                tags: text(s, 12)
             ))
         }
         return out
@@ -88,12 +113,12 @@ final class Database {
 
     func save(_ n: Note) {
         run("""
-        INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked,dirty)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)
+        INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked,tags,dirty)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)
         ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, notebook_id=excluded.notebook_id,
           label=excluded.label, paper=excluded.paper, favorite=excluded.favorite, quick=excluded.quick,
-          trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, locked=excluded.locked, dirty=1
-        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.trashedAt, n.createdAt, n.updatedAt, n.locked])
+          trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, locked=excluded.locked, tags=excluded.tags, dirty=1
+        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.trashedAt, n.createdAt, n.updatedAt, n.locked, n.tags])
     }
 
     func deleteNote(_ id: String) {
@@ -123,9 +148,9 @@ final class Database {
 
     func saveFromRemote(_ n: Note, driveId: String?, remoteMod: String?, dirty: Bool = false) {
         run("""
-        INSERT OR REPLACE INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,locked,trashed_at,created_at,updated_at,dirty,drive_id,remote_mod)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.locked, n.trashedAt, n.createdAt, n.updatedAt, dirty, driveId, remoteMod])
+        INSERT OR REPLACE INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,locked,tags,trashed_at,created_at,updated_at,dirty,drive_id,remote_mod)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.locked, n.tags, n.trashedAt, n.createdAt, n.updatedAt, dirty, driveId, remoteMod])
         if !dirty { snapshot(n, device: "phone", at: n.updatedAt) }
     }
 

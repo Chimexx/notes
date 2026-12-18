@@ -29,6 +29,7 @@ enum G: String {
     case code
     case phone
     case laptop
+    case tag
 
     var d: String {
         switch self {
@@ -55,6 +56,7 @@ enum G: String {
         case .up: return "M 12 16 L 12 4.5 M 7.5 9 L 12 4.5 L 16.5 9 M 5 20 L 19 20"
         case .down: return "M 12 4 L 12 15 M 7.5 11 L 12 15.5 L 16.5 11 M 5 20 L 19 20"
         case .plus: return "M 12 5 L 12 19 M 5 12 L 19 12"
+        case .tag: return "M 3 12 L 3 4 C 3 3.448 3.448 3 4 3 L 12 3 L 21 12 L 12 21 Z  M 8 8 L 8 8.01"
         case .code: return "M 8 7 L 3 12 L 8 17 M 16 7 L 21 12 L 16 17 M 14 4 L 10 20"
         case .phone: return "M 8 3 L 16 3 L 17.5 4.5 L 17.5 19.5 L 16 21 L 8 21 L 6.5 19.5 L 6.5 4.5 Z M 11 18 L 13 18"
         case .laptop: return "M 5 6 L 19 6 L 20 7 L 20 15 L 19 16 L 5 16 L 4 15 L 4 7 Z M 2.5 19 L 21.5 19"

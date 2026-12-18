@@ -1,18 +1,20 @@
 import SwiftUI
 
 final class Store: ObservableObject {
+    static let shared = Store()
     let db = Database()
     @Published var notes: [Note] = []
     @Published var notebooks: [Notebook] = []
+    @Published var attachments: [Attachment] = []
 
     init() { SyncEngine.shared.store = self; reload() }
 
     private func changed() { reload(); SyncEngine.shared.kick() }
 
     func reload() {
-        let n = db.allNotes(), b = db.allNotebooks()
-        if Thread.isMainThread { notes = n; notebooks = b }
-        else { DispatchQueue.main.async { self.notes = n; self.notebooks = b } }
+        let n = db.allNotes(), b = db.allNotebooks(), a = db.attachments()
+        if Thread.isMainThread { notes = n; notebooks = b; attachments = a }
+        else { DispatchQueue.main.async { self.notes = n; self.notebooks = b; self.attachments = a } }
     }
 
     func note(_ id: String) -> Note? { notes.first { $0.id == id } }
@@ -54,8 +56,14 @@ final class Store: ObservableObject {
 
     func trash(_ id: String) { if var n = note(id) { n.trashedAt = nowMs(); update(n) } }
     func restore(_ id: String) { if var n = note(id) { n.trashedAt = nil; update(n) } }
-    func deleteForever(_ id: String) { db.deleteNote(id); changed() }
-    func emptyTrash() { notes.filter { $0.trashedAt != nil }.forEach { db.deleteNote($0.id) }; changed() }
+    private func dropAttachments(of id: String) {
+        for var a in db.attachments() where a.noteId == id { a.deleted = true; a.updated = nowMs(); db.saveAttachment(a) }
+    }
+    func deleteForever(_ id: String) { dropAttachments(of: id); db.deleteNote(id); changed() }
+    func emptyTrash() { notes.filter { $0.trashedAt != nil }.forEach { dropAttachments(of: $0.id); db.deleteNote($0.id) }; changed() }
+    func attachments(of id: String) -> [Attachment] { attachments.filter { $0.noteId == id } }
+    func saveAttachment(_ a: Attachment) { db.saveAttachment(a); reload(); SyncEngine.shared.kick() }
+    func removeAttachment(_ a: Attachment) { var b = a; b.deleted = true; b.updated = nowMs(); saveAttachment(b) }
     func addNotebook(_ name: String) {
         db.saveNotebook(Notebook(id: UUID().uuidString, name: name.trimmingCharacters(in: .whitespaces)))
         changed()

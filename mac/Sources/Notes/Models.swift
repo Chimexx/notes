@@ -13,6 +13,7 @@ struct Note: Identifiable, Equatable {
     var createdAt: Int64
     var updatedAt: Int64
     var locked: Bool = false
+    var tags: String = ""
 }
 
 struct Notebook: Identifiable, Equatable {
@@ -138,4 +139,21 @@ enum Mac {
     static let border = Color.primary.opacity(0.12)
     static let inputBorder = Color.primary.opacity(0.2)
     static let editorMuted = Color(hex: 0x48525F)
+}
+
+struct Attachment: Identifiable, Equatable {
+    var id: String
+    var noteId: String
+    var blob: String        // first 24 hex digits of the SHA-256 of the stored file, so equal files are kept once
+    var name: String
+    var mime: String
+    var size: Int64
+    var pages: Int
+    var w: Int
+    var h: Int
+    var ext: String
+    var updated: Int64
+    var deleted: Bool = false
+    var ocr: String = ""
+    var isPdf: Bool { mime == "application/pdf" }
 }

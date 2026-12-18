@@ -79,6 +79,22 @@ final class DriveClient {
         return String(decoding: d, as: UTF8.self)
     }
 
+    func downloadBytes(_ id: String) async throws -> Data {
+        try await call("GET", "https://www.googleapis.com/drive/v3/files/\(id)?alt=media")
+    }
+
+    func createBytes(folder: String, name: String, data: Data, mime: String) async throws -> RFile {
+        let b = "notes_boundary_7f3a"
+        let meta = String(data: try JSONSerialization.data(withJSONObject: ["name": name, "parents": [folder]]), encoding: .utf8) ?? "{}"
+        var body = Data("--\(b)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n\(meta)\r\n--\(b)\r\nContent-Type: \(mime)\r\n\r\n".utf8)
+        body.append(data)
+        body.append(Data("\r\n--\(b)--".utf8))
+        let d = try await call("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime",
+                               contentType: "multipart/related; boundary=\(b)", body: body)
+        let j = try json(d)
+        return RFile(id: j["id"] as? String ?? "", name: name, modified: j["modifiedTime"] as? String ?? "")
+    }
+
     func create(folder: String, name: String, content: String, mime: String = "text/markdown") async throws -> RFile {
         let b = "notes_boundary_7f3a"
         let meta = String(data: try JSONSerialization.data(withJSONObject: ["name": name, "parents": [folder]]), encoding: .utf8) ?? "{}"
@@ -119,6 +135,7 @@ enum NoteFile {
         s += "favorite: \(n.favorite)\n"
         s += "quick: \(n.quick)\n"
         s += "locked: \(n.locked)\n"
+        s += "tags: \(n.tags)\n"
         s += "trashed: \(n.trashedAt.map(String.init) ?? "")\n"
         s += "created: \(n.createdAt)\n"
         s += "updated: \(n.updatedAt)\n"
@@ -151,6 +168,6 @@ enum NoteFile {
             favorite: m["favorite"] == "true", quick: m["quick"] == "true",
             trashedAt: Int64(m["trashed"] ?? ""),
             createdAt: Int64(m["created"] ?? "") ?? now, updatedAt: Int64(m["updated"] ?? "") ?? now,
-            locked: m["locked"] == "true")
+            locked: m["locked"] == "true", tags: m["tags"] ?? "")
     }
 }
