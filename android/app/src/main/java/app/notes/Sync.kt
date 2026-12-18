@@ -81,7 +81,18 @@ object Sync {
         kick()
     }
 
-    fun signOut() {
+    /** Signs out and takes Notes' access to the Google account away, so signing in again needs the account chooser and consent. */
+    fun signOut(ctx: Context) {
+        val mail = email
+        if (mail != null) {
+            try {
+                val req = com.google.android.gms.auth.api.identity.RevokeAccessRequest.builder()
+                    .setAccount(android.accounts.Account(mail, "com.google"))
+                    .setScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file"), Scope(Scopes.EMAIL)))
+                    .build()
+                Identity.getAuthorizationClient(ctx).revokeAccess(req)
+            } catch (_: Exception) {}
+        }
         signedIn = false
         email = null
         prefs.edit().clear().apply()

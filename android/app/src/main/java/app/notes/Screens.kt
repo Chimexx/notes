@@ -255,10 +255,10 @@ fun SettingsScreen(onBack: () -> Unit) {
                 val sub = if (!Sync.signedIn) Sync.status.ifBlank { "Not signed in" } else (Sync.email ?: "Signed in") + ", " + (if (Sync.syncing) "syncing" else Sync.status.replaceFirstChar { it.lowercase() })
                 SettingRow(G.Sync, "Google Drive", sub, pal) {
                     if (Sync.signedIn) SmallPill("Sync now", pal) { scope.launch { Sync.syncNow(context) } }
-                    else SmallPill("Sign in", pal) { scope.launch { Sync.signIn(context) } }
+                    else SmallPill("Sign in", pal) { Gate.require("Sign in to Notes") { scope.launch { Sync.signIn(context) } } }
                 }
                 if (Sync.signedIn) {
-                    SettingRow(G.Close, "Sign out", "Your notes stay on this phone", pal) { SmallPill("Sign out", pal) { Sync.signOut() } }
+                    SettingRow(G.Close, "Sign out", "Your notes stay on this phone", pal) { SmallPill("Sign out", pal) { Sync.signOut(context) } }
                 }
             }
             Text("Appearance", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
@@ -301,7 +301,7 @@ fun SignInScreen() {
             Box(
                 Modifier.fillMaxWidth().height(56.dp).pressScale(src).clip(RoundedCornerShape(28.dp))
                     .background(if (pal.dark) Color.White else CardInk)
-                    .clickable(interactionSource = src, indication = null) { scope.launch { Sync.signIn(context) } },
+                    .clickable(interactionSource = src, indication = null) { Gate.require("Sign in to Notes") { scope.launch { Sync.signIn(context) } } },
                 contentAlignment = Alignment.Center,
             ) { Text("Continue with Google", color = if (pal.dark) CardInk else Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
             if (Sync.status != "Not signed in" && !Sync.signedIn) {
