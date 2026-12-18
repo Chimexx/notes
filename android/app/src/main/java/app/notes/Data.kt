@@ -268,6 +268,11 @@ object Store {
         changed()
     }
 
+    fun renameNotebook(id: String, name: String) {
+        db?.saveNotebook(Notebook(id, name.trim()))
+        changed()
+    }
+
     fun deleteNotebook(id: String) {
         db?.deleteNotebook(id)
         changed()
