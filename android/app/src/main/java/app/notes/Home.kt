@@ -1,5 +1,19 @@
 package app.notes
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as rowItems
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
+import android.content.Intent
+import kotlin.math.abs
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
@@ -121,7 +135,41 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     var selectMode by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var moving by remember { mutableStateOf(false) }
-    fun endSelect() { selectMode = false; selected = emptySet() }
+    var showMore by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf("") }
+    val ctx = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { tree ->
+        if (tree != null) {
+            val picked = selected.mapNotNull { Store.get(it) }
+            scope.launch { val n = MdFiles.export(ctx, tree, picked); note = "Exported $n ${if (n == 1) "note" else "notes"}" }
+            selectMode = false; selected = emptySet()
+        }
+    }
+    fun endSelect() { selectMode = false; selected = emptySet(); showMore = false }
+    fun picked() = selected.mapNotNull { Store.get(it) }
+    fun lockSelected() {
+        val list = picked()
+        if (list.isEmpty()) return
+        if (list.all { it.locked }) Gate.require("Remove the lock") { list.forEach { Store.update(it.copy(locked = false)) }; note = "Unlocked"; endSelect() }
+        else if (Gate.available()) { list.forEach { Store.update(it.copy(locked = true)) }; note = "Locked"; endSelect() }
+        else note = "Set a phone lock first"
+    }
+    fun shareSelected() {
+        val list = picked()
+        if (list.isEmpty()) return
+        val go = {
+            val text = list.joinToString("\n\n") { MdFiles.markdownOf(it) }
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+                .putExtra(Intent.EXTRA_SUBJECT, if (list.size == 1) list[0].title else "${list.size} notes")
+            ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        if (list.any { Gate.isLocked(it) }) Gate.require("Share locked notes") { go() } else go()
+    }
     fun toggle(id: String) { selected = if (id in selected) selected - id else selected + id }
 
     BackHandler(enabled = menu || selectMode || section != "all") {
@@ -157,10 +205,29 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item {
-                    Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (selectMode) Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (selected.isEmpty()) "Select notes" else "${selected.size} selected", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, color = pal.text)
+                        val everything = notes.isNotEmpty() && selected.size == notes.size
+                        Row(
+                            Modifier.padding(top = 10.dp).clip(RoundedCornerShape(18.dp))
+                                .clickable { selected = if (everything) emptySet() else notes.map { it.id }.toSet() }.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Radio(everything, 22.dp)
+                            Text("All", color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        }
+                    } else Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(title, fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold, color = pal.text, textAlign = TextAlign.Center)
                         Text("${notes.size} ${if (notes.size == 1) "note" else "notes"}", color = pal.muted, fontSize = 15.sp,
                             modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+                if (section == "all" && colorFilter == 0 && !selectMode && Store.notebooks.isNotEmpty()) item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp),
+                    ) {
+                        rowItems(Store.notebooks) { nb -> FolderCard(nb, count("nb:${nb.id}")) { section = "nb:${nb.id}" } }
                     }
                 }
                 stickyHeader {
@@ -202,30 +269,18 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             }
 
             if (selectMode) {
+                val has = selected.isNotEmpty()
+                val allLocked = has && picked().all { it.locked }
                 Row(
-                    Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom + 18.dp)
-                        .fillMaxWidth().height(56.dp).glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 6.dp),
+                    Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom + 16.dp)
+                        .fillMaxWidth().height(58.dp).glass(RoundedCornerShape(29.dp), pal).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val closeSrc = remember { MutableInteractionSource() }
-                    val closePressed by closeSrc.collectIsPressedAsState()
-                    Box(
-                        Modifier.size(44.dp).pressScale(closeSrc).clickable(interactionSource = closeSrc, indication = null) { endSelect() },
-                        contentAlignment = Alignment.Center,
-                    ) { Glyph(G.Close, pal.text, 22.dp, closePressed) }
-                    Text(
-                        "${selected.size} selected", color = pal.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                    val everything = notes.isNotEmpty() && selected.size == notes.size
-                    SelectAction(G.Check, if (everything) "None" else "All", pal, enabled = notes.isNotEmpty()) {
-                        selected = if (everything) emptySet() else notes.map { it.id }.toSet()
-                    }
-                    SelectAction(G.Book, "Move", pal, enabled = selected.isNotEmpty()) { moving = true }
-                    SelectAction(G.Trash, "Delete", pal, enabled = selected.isNotEmpty(), danger = true) {
-                        selected.forEach { Store.trash(it) }
-                        endSelect()
-                    }
+                    BarAction(G.MoveTo, "Move", pal, has) { moving = true }
+                    BarAction(G.Lock, if (allLocked) "Unlock" else "Lock", pal, has) { lockSelected() }
+                    BarAction(G.Share, "Share", pal, has) { shareSelected() }
+                    BarAction(G.Trash, "Delete", pal, has, danger = true) { confirmDelete = true }
+                    BarAction(G.More, "More", pal, has) { showMore = true }
                 }
             } else {
             Row(
@@ -281,6 +336,79 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             )
         }
 
+        }
+
+        OverlayLayer(blur = showMore) {
+            Box(Modifier.fillMaxSize()) {
+                AnimatedVisibility(showMore, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
+                    Box(Modifier.fillMaxSize().background(Color(0x1A000000))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showMore = false })
+                }
+                AnimatedVisibility(
+                    showMore, modifier = Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = bottom + 84.dp),
+                    enter = fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)),
+                    exit = fadeOut(tween(140)),
+                ) {
+                    Column(
+                        Modifier.width(250.dp).glass(RoundedCornerShape(26.dp), pal, fill = pal.glassMenu)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                            .padding(horizontal = 22.dp, vertical = 10.dp),
+                    ) {
+                        val list = picked()
+                        val allFav = list.isNotEmpty() && list.all { it.favorite }
+                        MoreItem("Duplicate note", pal) {
+                            list.forEach { n -> val c = Store.create(n.notebookId); Store.update(c.copy(title = n.title.ifBlank { "Untitled" } + " (copy)", body = n.body, label = n.label, paper = n.paper, tags = n.tags)) }
+                            note = "Duplicated"; endSelect()
+                        }
+                        MoreItem(if (allFav) "Remove from favorites" else "Add to favorites", pal) {
+                            list.forEach { Store.update(it.copy(favorite = !allFav)) }; endSelect()
+                        }
+                        MoreItem("Export as .md", pal) { showMore = false; exporter.launch(null) }
+                        MoreItem("Details", pal) { showMore = false; details = true }
+                    }
+                }
+            }
+        }
+        if (confirmDelete) GlassSheet(pal, onDismiss = { confirmDelete = false }) {
+            val n = selected.size
+            SheetTitle("Move ${if (n == 1) "this note" else "$n notes"} to Trash?", pal)
+            Text("You can bring ${if (n == 1) "it" else "them"} back from Trash.", color = pal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostPill("Cancel", pal) { confirmDelete = false }
+                Box(
+                    Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFFCF4141))
+                        .clickable { confirmDelete = false; selected.forEach { Store.trash(it) }; endSelect() }.padding(horizontal = 22.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+            }
+        }
+        if (details) GlassSheet(pal, onDismiss = { details = false }) {
+            val list = picked()
+            val fmt = SimpleDateFormat("MMM d, yyyy, HH:mm", Locale.getDefault())
+            SheetTitle("Details", pal)
+            if (list.size == 1) {
+                val n = list[0]
+                val nb = Store.notebooks.firstOrNull { it.id == n.notebookId }?.name ?: "No notebook"
+                listOf("Title" to n.title.ifBlank { "Untitled" }, "Notebook" to nb, "Created" to fmt.format(Date(n.createdAt)),
+                    "Changed" to fmt.format(Date(n.updatedAt)), "Words" to "${n.body.split(Regex("\\s+")).count { it.isNotBlank() }}",
+                    "Files" to "${Store.attachmentsOf(n.id).size}").forEach { (k, v) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Text(k, color = pal.muted, fontSize = 15.sp, modifier = Modifier.width(100.dp))
+                        Text(v, color = pal.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+            } else {
+                Text("${list.size} notes, ${list.sumOf { it.body.split(Regex("\\s+")).count { w -> w.isNotBlank() } }} words", color = pal.text, fontSize = 16.sp)
+            }
+            Box(Modifier.height(12.dp))
+            PrimaryPill("Done", { details = false })
+        }
+        LaunchedEffect(note) { if (note.isNotEmpty()) { delay(1800); note = "" } }
+        AnimatedVisibility(
+            note.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 90.dp),
+            enter = fadeIn(tween(180)), exit = fadeOut(tween(160)),
+        ) {
+            Text(note, color = pal.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.glass(RoundedCornerShape(24.dp), pal).padding(horizontal = 20.dp, vertical = 14.dp))
         }
 
         if (moving) MoveSheet(
@@ -408,17 +536,10 @@ fun NoteTile(
                         modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = if (hasFold) 30.dp else 10.dp),
                     )
                 } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(G.Lock, CardInk, 30.dp, pressed) }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(G.Lock, if (pal.dark) Color(0xFFB9C1CE) else CardInk, 30.dp, pressed) }
                 }
             }
-            if (selectMode) {
-                Box(
-                    Modifier.padding(8.dp).size(24.dp).clip(CircleShape)
-                        .background(if (isSelected) NotesBlue else Color(0x66FFFFFF))
-                        .border(2.dp, if (isSelected) NotesBlue else Color(0xFF8A94A3), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) { if (isSelected) Glyph(G.Check, Color.White, 16.dp) }
-            }
+            if (selectMode) Box(Modifier.padding(8.dp)) { Radio(isSelected, 22.dp) }
             if (hasFold) {
                 Box(
                     Modifier.fillMaxSize().drawBehind {
@@ -453,7 +574,7 @@ fun NoteTile(
 // ---------- the side menu ----------
 
 @Composable
-private fun MenuRow(icon: G, label: String, count: Int, selected: Boolean, pal: Pal, onClick: () -> Unit) {
+private fun MenuRow(icon: G, label: String, count: Int, selected: Boolean, pal: Pal, tint: Color? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Row(
@@ -464,7 +585,7 @@ private fun MenuRow(icon: G, label: String, count: Int, selected: Boolean, pal: 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Glyph(icon, pal.text, 21.dp, pressed)
+        Glyph(icon, tint ?: pal.text, 21.dp, pressed)
         Text(label, fontSize = 16.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, color = pal.text,
             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("$count", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = pal.count)
@@ -497,7 +618,7 @@ private fun SideMenu(
                 MenuRow(G.Trash, "Trash", count("trash"), false, pal) { onTrash() }
                 Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(pal.divider))
                 Store.notebooks.forEach { nb ->
-                    MenuRow(G.Book, nb.name, count("nb:${nb.id}"), section == "nb:${nb.id}", pal) { onPick("nb:${nb.id}") }
+                    MenuRow(G.Folder, nb.name, count("nb:${nb.id}"), section == "nb:${nb.id}", pal, folderColor(nb)) { onPick("nb:${nb.id}") }
                 }
                 val src = remember { MutableInteractionSource() }
                 Box(
@@ -524,19 +645,76 @@ private fun SideMenu(
     }
 }
 
+/** Samsung-style round selector: an empty ring, or a ring with a blue dot. */
 @Composable
-private fun SelectAction(g: G, label: String, pal: Pal, enabled: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+fun Radio(on: Boolean, size: androidx.compose.ui.unit.Dp = 22.dp) {
+    val dot by animateFloatAsState(if (on) 1f else 0f, tween(160), label = "dot")
+    Box(
+        Modifier.size(size).clip(CircleShape).background(if (on) Color.White else Color(0x80FFFFFF))
+            .border(2.dp, if (on) NotesBlue else Color(0xFF8A94A3), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Box(Modifier.size(size * 0.5f * dot).clip(CircleShape).background(NotesBlue)) }
+}
+
+@Composable
+private fun RowScope.BarAction(g: G, label: String, pal: Pal, enabled: Boolean, danger: Boolean = false, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val tint = if (!enabled) pal.muted else if (danger) pal.danger else pal.text
-    Row(
-        Modifier.height(44.dp).pressScale(src).clip(RoundedCornerShape(22.dp))
-            .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    val tint = if (!enabled) pal.muted.copy(alpha = 0.5f) else if (danger) pal.danger else pal.text
+    Column(
+        Modifier.weight(1f).fillMaxHeight().pressScale(src).clip(RoundedCornerShape(22.dp))
+            .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Glyph(g, tint, 20.dp, pressed)
-        Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Glyph(g, tint, 21.dp, pressed)
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp))
+    }
+}
+
+@Composable
+private fun MoreItem(text: String, pal: Pal, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxWidth().height(48.dp).pressScale(source, 0.97f).clickable(interactionSource = source, indication = null, onClick = onClick),
+        contentAlignment = Alignment.CenterStart,
+    ) { Text(text, fontSize = 17.sp, color = pal.text) }
+}
+
+val FolderColors = listOf(0xFF8BC34A, 0xFF4DD0E1, 0xFFFFC107, 0xFFFF8A65, 0xFFBA68C8, 0xFF64B5F6).map { Color(it) }
+fun folderColor(nb: Notebook): Color = FolderColors[abs(nb.id.hashCode()) % FolderColors.size]
+
+/** A notebook drawn as a folder: coloured back, papers sticking out, and a blue frosted front with the count and name. */
+@Composable
+fun FolderCard(nb: Notebook, count: Int, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val lift by animateFloatAsState(if (pressed) 1f else 0f, tween(180), label = "lift")
+    val tint = folderColor(nb)
+    Box(
+        Modifier.width(116.dp).height(96.dp).pressScale(src)
+            .clickable(interactionSource = src, indication = null, onClick = onClick),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width; val h = size.height; val r = 18.dp.toPx()
+            clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, r, r)) }) {
+                drawRect(tint)
+                drawRect(Brush.verticalGradient(listOf(Color(0x33FFFFFF), Color(0x00FFFFFF)), 0f, h * 0.5f))
+                val up = lift * 5.dp.toPx()
+                drawRoundRect(Color(0xCCFFFFFF), Offset(w * 0.34f, h * 0.12f - up), Size(w * 0.5f, h * 0.5f), CornerRadius(7.dp.toPx()))
+                drawRoundRect(Color.White, Offset(w * 0.2f, h * 0.17f - up * 1.4f), Size(w * 0.5f, h * 0.5f), CornerRadius(7.dp.toPx()))
+                val front = Path().apply {
+                    moveTo(0f, h * 0.27f); lineTo(w * 0.40f, h * 0.27f)
+                    cubicTo(w * 0.50f, h * 0.27f, w * 0.52f, h * 0.40f, w * 0.62f, h * 0.40f)
+                    lineTo(w, h * 0.40f); lineTo(w, h); lineTo(0f, h); close()
+                }
+                drawPath(front, Brush.verticalGradient(listOf(Color(0xB82E7FE3), Color(0xE0183E78)), h * 0.27f, h))
+                drawPath(front, Color(0x22FFFFFF), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            }
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 10.dp, bottom = 10.dp)) {
+            Text("$count", color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(nb.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (nb.locked) Box(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 10.dp)) { Glyph(G.Lock, Color(0xE6FFFFFF), 16.dp, false) }
     }
 }

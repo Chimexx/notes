@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
 import android.widget.RemoteViews
@@ -116,7 +115,7 @@ class ChecklistService : RemoteViewsService() {
             val v = RemoteViews(ctx.packageName, R.layout.widget_check_item)
             v.setImageViewResource(R.id.box, if (c.done) R.drawable.ic_box_on else R.drawable.ic_box_off)
             v.setTextViewText(R.id.text, c.text)
-            v.setTextColor(R.id.text, if (c.done) Color.parseColor("#586273") else Color.parseColor("#1C2430"))
+            v.setTextColor(R.id.text, ctx.getColor(if (c.done) R.color.w_muted else R.color.w_text))
             v.setInt(R.id.text, "setPaintFlags", if (c.done) Paint.STRIKE_THRU_TEXT_FLAG or Paint.ANTI_ALIAS_FLAG else Paint.ANTI_ALIAS_FLAG)
             v.setOnClickFillInIntent(R.id.item_root, Intent().putExtra("note", noteId).putExtra("line", c.line))
             return v

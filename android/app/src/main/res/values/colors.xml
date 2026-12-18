@@ -1,1 +1,11 @@
-<resources><color name="icon_bg">#257DE0</color><color name="window_bg">#0E1116</color></resources>
+<resources>
+    <color name="icon_bg">#257DE0</color>
+    <color name="window_bg">#0E1116</color>
+    <color name="w_card">#EBFFFFFF</color>
+    <color name="w_pill">#F2FFFFFF</color>
+    <color name="w_edge">#D9FFFFFF</color>
+    <color name="w_text">#1C2430</color>
+    <color name="w_muted">#586273</color>
+    <color name="w_box_edge">#75839A</color>
+    <color name="w_box_fill">#99FFFFFF</color>
+</resources>

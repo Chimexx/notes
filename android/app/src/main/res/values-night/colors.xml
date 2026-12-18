@@ -1,0 +1,9 @@
+<resources>
+    <color name="w_card">#EB1C212A</color>
+    <color name="w_pill">#F21C212A</color>
+    <color name="w_edge">#2BFFFFFF</color>
+    <color name="w_text">#FFFFFF</color>
+    <color name="w_muted">#A9B1BE</color>
+    <color name="w_box_edge">#A9B1BE</color>
+    <color name="w_box_fill">#33FFFFFF</color>
+</resources>

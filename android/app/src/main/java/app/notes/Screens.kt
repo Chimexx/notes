@@ -281,9 +281,15 @@ fun SettingsScreen(onBack: () -> Unit) {
     val importer = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> if (uris.isNotEmpty()) { val n = MdFiles.importFiles(context, uris); mdNote = "Imported $n ${if (n == 1) "note" else "notes"}" } }
+    val exportScope = androidx.compose.runtime.rememberCoroutineScope()
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
-    ) { tree -> if (tree != null) { val n = MdFiles.exportAll(context, tree); mdNote = "Exported $n ${if (n == 1) "note" else "notes"}" } }
+    ) { tree ->
+        if (tree != null) exportScope.launch {
+            val n = MdFiles.export(context, tree, Store.notes.filter { it.trashedAt == null })
+            mdNote = "Exported $n ${if (n == 1) "note" else "notes"}"
+        }
+    }
     Box(Modifier.fillMaxSize().background(pal.screen)) {
         Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(bottom = 40.dp)) {
             ScreenHeader("Settings", pal, onBack)

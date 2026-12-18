@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Bulk Markdown import and export, through the system file picker. */
 object MdFiles {
@@ -33,21 +35,56 @@ object MdFiles {
         return t
     }
 
-    /** Writes every live note as its own .md file into the folder the person picked. Returns how many were written. */
-    fun exportAll(ctx: Context, tree: Uri): Int {
+    private fun enc(s: String) = Uri.encode(s)
+
+    /** The note as Markdown, with the pictures and PDFs listed at the end as links to the exported files. */
+    fun markdownWithFiles(n: Note, folder: String, files: List<Pair<Attachment, String>>): String {
+        var md = markdownOf(n)
+        if (files.isNotEmpty()) {
+            md = md.trimEnd() + "\n\n## Attachments\n\n" + files.joinToString("\n") { (a, name) ->
+                val link = enc(folder) + "/" + enc(name)
+                if (a.isPdf) "- [$name]($link)" else "- ![$name]($link)"
+            } + "\n"
+        }
+        return md
+    }
+
+    /**
+     * Writes the notes as .md files into the folder the person picked. A note with pictures or PDFs gets a
+     * "<name> files" folder beside it holding them, and the .md links to each one. Links already in the text stay as they are.
+     */
+    suspend fun export(ctx: Context, tree: Uri, notes: List<Note>): Int = withContext(Dispatchers.IO) {
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
         val used = HashSet<String>()
         var count = 0
-        for (n in Store.notes.filter { it.trashedAt == null }) {
+        for (n in notes) {
             var name = safeName(n.title.ifBlank { n.body.lineSequence().firstOrNull { it.isNotBlank() }?.trimStart('#', ' ') ?: "Untitled" })
             var k = 2
             val base = name
             while (!used.add(name.lowercase())) name = "$base $k".also { k++ }
+            val written = ArrayList<Pair<Attachment, String>>()
+            val atts = Store.attachmentsOf(n.id)
+            val folder = "$name files"
+            if (atts.isNotEmpty()) {
+                val dir = DocumentsContract.createDocument(ctx.contentResolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, folder)
+                if (dir != null) {
+                    val taken = HashSet<String>()
+                    for (a in atts) {
+                        if (!Sync.fetchFull(a)) continue
+                        var fn = safeName(a.name.substringBeforeLast('.')) + "." + a.ext
+                        var m = 2
+                        while (!taken.add(fn.lowercase())) fn = safeName(a.name.substringBeforeLast('.')) + " $m." + a.ext.also { m++ }
+                        val doc = DocumentsContract.createDocument(ctx.contentResolver, dir, a.mime, fn) ?: continue
+                        ctx.contentResolver.openOutputStream(doc, "wt")?.use { out -> Attach.fullFile(ctx, a).inputStream().use { it.copyTo(out) } }
+                        written.add(a to fn)
+                    }
+                }
+            }
             val doc = DocumentsContract.createDocument(ctx.contentResolver, parent, "text/markdown", "$name.md") ?: continue
-            ctx.contentResolver.openOutputStream(doc, "wt")?.use { it.write(markdownOf(n).toByteArray()) }
+            ctx.contentResolver.openOutputStream(doc, "wt")?.use { it.write(markdownWithFiles(n, folder, written).toByteArray()) }
             count++
         }
-        return count
+        count
     }
 
     /** Creates one note from each picked file. A leading "# Heading" becomes the title; otherwise the file name does. */

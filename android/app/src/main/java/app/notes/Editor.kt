@@ -125,12 +125,13 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         Store.update(f(cur.copy(title = title, body = body.text)))
     }
     var toast by remember(id) { mutableStateOf("") }
+    var confirmDelete by remember(id) { mutableStateOf(false) }
+    val exportScope = androidx.compose.runtime.rememberCoroutineScope()
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/markdown")
-    ) { uri ->
-        if (uri != null) Store.get(id)?.let { n ->
-            Sync.appCtx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(MdFiles.markdownOf(n).toByteArray()) }
-            toast = "Exported as .md"
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { tree ->
+        if (tree != null) exportScope.launch {
+            Store.get(id)?.let { n -> MdFiles.export(Sync.appCtx, tree, listOf(n)); toast = "Exported with its files" }
         }
     }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -280,90 +281,107 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             Text(toast, color = CardInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.glass(RoundedCornerShape(24.dp), pg).padding(horizontal = 20.dp, vertical = 14.dp))
         }
 
-        if (popup.isNotEmpty()) {
-            Box(
-                Modifier.fillMaxSize()
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { popup = "" }
-            )
-        }
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        AnimatedVisibility(
-            visible = popup.isNotEmpty(),
-            modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = statusTop + 4.dp),
-            enter = scaleIn(tween(200), initialScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeIn(tween(200)),
-            exit = scaleOut(tween(140), targetScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeOut(tween(140)),
-        ) {
-            Column(
-                Modifier.width(250.dp).glass(RoundedCornerShape(26.dp), pg)
-                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                    .padding(horizontal = 20.dp, vertical = 10.dp),
-            ) {
-                val heading = when (popup) { "colors" -> "Label and paper"; "notebook" -> "Move to notebook"; "tags" -> "Tags"; else -> "This note" }
-                Row(Modifier.fillMaxWidth().offset(x = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(heading, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = EditorMuted, modifier = Modifier.weight(1f))
-                    IconBtn(G.Close, CardInk) { popup = "" }
+        OverlayLayer(blur = popup.isNotEmpty()) {
+            Box(Modifier.fillMaxSize()) {
+                androidx.compose.animation.AnimatedVisibility(popup.isNotEmpty(), enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
+                    Box(
+                        Modifier.fillMaxSize().background(Color(0x1A000000))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { popup = "" }
+                    )
                 }
-                when (popup) {
-                    "colors" -> {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(
-                                Modifier.size(28.dp).clip(CircleShape).border(2.dp, if (live.label == 0) CardInk else CardInk.copy(alpha = 0.25f), CircleShape)
-                                    .clickable { edit { it.copy(label = 0) } }
-                            )
-                            LabelColors.forEachIndexed { i, c ->
-                                Box(
-                                    Modifier.size(28.dp).clip(CircleShape).background(c)
-                                        .then(if (live.label == i + 1) Modifier.border(3.dp, CardInk, CircleShape) else Modifier)
-                                        .clickable { edit { it.copy(label = i + 1) } }
-                                )
+                AnimatedVisibility(
+                    visible = popup.isNotEmpty(),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = statusTop + 4.dp),
+                    enter = scaleIn(tween(200), initialScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeIn(tween(200)),
+                    exit = scaleOut(tween(140), targetScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeOut(tween(140)),
+                ) {
+                    Column(
+                        Modifier.width(264.dp).glass(RoundedCornerShape(26.dp), pg, fill = Color(0xD9FFFFFF))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                            .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                    ) {
+                        val heading = when (popup) { "colors" -> "Label and paper"; "notebook" -> "Move to notebook"; "tags" -> "Tags"; else -> "This note" }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(heading, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = EditorMuted, modifier = Modifier.weight(1f))
+                            IconBtn(G.Close, CardInk) { popup = "" }
+                        }
+                        Column(Modifier.fillMaxWidth().padding(end = 8.dp)) {
+                            when (popup) {
+                                "colors" -> {
+                                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Box(
+                                            Modifier.size(26.dp).clip(CircleShape).border(2.dp, if (live.label == 0) CardInk else CardInk.copy(alpha = 0.25f), CircleShape)
+                                                .clickable { edit { it.copy(label = 0) } }
+                                        )
+                                        LabelColors.forEachIndexed { i, c ->
+                                            Box(
+                                                Modifier.size(26.dp).clip(CircleShape).background(c)
+                                                    .then(if (live.label == i + 1) Modifier.border(3.dp, CardInk, CircleShape) else Modifier)
+                                                    .clickable { edit { it.copy(label = i + 1) } }
+                                            )
+                                        }
+                                    }
+                                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        PaperColors.forEachIndexed { i, c ->
+                                            Box(
+                                                Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(8.dp)).background(c)
+                                                    .border(if (live.paper == i) 2.5.dp else 1.dp, if (live.paper == i) CardInk else CardInk.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                                                    .clickable { edit { it.copy(paper = i) } }
+                                            )
+                                        }
+                                    }
+                                }
+                                "tags" -> {
+                                    var tg by remember { mutableStateOf(live.tags) }
+                                    BasicTextField(
+                                        value = tg, onValueChange = { tg = it }, singleLine = true,
+                                        textStyle = TextStyle(color = CardInk, fontSize = 16.sp), cursorBrush = SolidColor(NotesBlue),
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x14000000)).padding(12.dp),
+                                        decorationBox = { inner -> if (tg.isEmpty()) Text("Tags, separated by commas", color = CardInk.copy(alpha = 0.4f), fontSize = 16.sp); inner() },
+                                    )
+                                    PopupItem("Save tags") { edit { it.copy(tags = tg.trim()) }; popup = "" }
+                                }
+                                "notebook" -> {
+                                    PopupItem("No notebook") { edit { it.copy(notebookId = null) }; popup = "" }
+                                    Store.notebooks.forEach { nb -> PopupItem(nb.name) { edit { it.copy(notebookId = nb.id) }; popup = "" } }
+                                }
+                                else -> {
+                                    PopupItem("Label and paper color") { popup = "colors" }
+                                    PopupItem("Move to notebook") { popup = "notebook" }
+                                    PopupItem("Version history") { popup = ""; save(); onHistory(id) }
+                                    PopupItem(if (live.tags.isBlank()) "Add tags" else "Edit tags") { popup = "tags" }
+                                    if (remember(body.text) { body.text.contains(Regex("(?m)^\\s*[-*] \\[[ xX]\\] ")) }) {
+                                        PopupItem("Pin checklist to home screen") { popup = ""; save(); ChecklistWidget.pin(Sync.appCtx, id); toast = "Pinned. Add the Notes checklist widget to your home screen." }
+                                    }
+                                    val canLock = remember { Gate.available() }
+                                    Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(CardInk.copy(alpha = 0.2f)))
+                                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        IconBtn(G.Star, if (live.favorite) Color(0xFFC98B00) else CardInk, filled = live.favorite) { edit { it.copy(favorite = !it.favorite) } }
+                                        IconBtn(G.Lock, if (live.locked) NotesBlue else CardInk.copy(alpha = if (canLock || live.locked) 1f else 0.3f)) {
+                                            if (live.locked) Gate.require("Remove lock") { edit { it.copy(locked = false) } }
+                                            else if (canLock) { edit { it.copy(locked = true) }; toast = "Note locked" }
+                                        }
+                                        IconBtn(G.Export, CardInk) { popup = ""; save(); exporter.launch(null) }
+                                        IconBtn(G.Trash, Color(0xFFCF4141)) { popup = ""; confirmDelete = true }
+                                    }
+                                }
                             }
                         }
-                        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PaperColors.forEachIndexed { i, c ->
-                                Box(
-                                    Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(8.dp)).background(c)
-                                        .border(if (live.paper == i) 2.5.dp else 1.dp, if (live.paper == i) CardInk else CardInk.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
-                                        .clickable { edit { it.copy(paper = i) } }
-                                )
-                            }
-                        }
-                    }
-                    "tags" -> {
-                        var tg by remember { mutableStateOf(live.tags) }
-                        BasicTextField(
-                            value = tg, onValueChange = { tg = it }, singleLine = true,
-                            textStyle = TextStyle(color = CardInk, fontSize = 16.sp), cursorBrush = SolidColor(NotesBlue),
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x14000000)).padding(12.dp),
-                            decorationBox = { inner -> if (tg.isEmpty()) Text("Tags, separated by commas", color = CardInk.copy(alpha = 0.4f), fontSize = 16.sp); inner() },
-                        )
-                        PopupItem("Save tags") { edit { it.copy(tags = tg.trim()) }; popup = "" }
-                    }
-                    "notebook" -> {
-                        PopupItem("No notebook") { edit { it.copy(notebookId = null) }; popup = "" }
-                        Store.notebooks.forEach { nb -> PopupItem(nb.name) { edit { it.copy(notebookId = nb.id) }; popup = "" } }
-                    }
-                    else -> {
-                        PopupItem("Label and paper color") { popup = "colors" }
-                        PopupItem("Move to notebook") { popup = "notebook" }
-                        PopupItem("Version history") { popup = ""; save(); onHistory(id) }
-                        PopupItem(if (live.tags.isBlank()) "Add tags" else "Edit tags") { popup = "tags" }
-                        PopupItem("Export as .md") { popup = ""; save(); exporter.launch((live.title.ifBlank { "Untitled" }) + ".md") }
-                        if (remember(body.text) { body.text.contains(Regex("(?m)^\\s*[-*] \\[[ xX]\\] ")) }) {
-                            PopupItem("Pin checklist to home screen") { popup = ""; save(); ChecklistWidget.pin(Sync.appCtx, id); toast = "Pinned. Add the Notes checklist widget to your home screen." }
-                        }
-                        val canLock = remember { Gate.available() }
-                        if (live.locked) {
-                            PopupItem("Remove lock") { popup = ""; Gate.require("Remove lock") { edit { it.copy(locked = false) } } }
-                        } else {
-                            PopupItem(if (canLock) "Lock note" else "Set a phone lock first") { if (canLock) { popup = ""; edit { it.copy(locked = true) } } }
-                        }
-                        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(CardInk.copy(alpha = 0.2f)))
-                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                            IconBtn(G.Star, if (live.favorite) Color(0xFFC98B00) else CardInk, filled = live.favorite) { edit { it.copy(favorite = !it.favorite) } }
-                            IconBtn(G.Trash, CardInk) { popup = ""; save(); Store.trash(id); onClose() }
-                        }
                     }
                 }
+            }
+        }
+        if (confirmDelete) GlassSheet(LightPal, onDismiss = { confirmDelete = false }) {
+            SheetTitle("Move this note to Trash?", LightPal)
+            Text("You can bring it back from Trash.", color = LightPal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GhostPill("Cancel", LightPal) { confirmDelete = false }
+                Box(
+                    Modifier.height(48.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFFCF4141))
+                        .clickable { confirmDelete = false; save(); Store.trash(id); onClose() }.padding(horizontal = 22.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("Delete", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
             }
         }
     }
