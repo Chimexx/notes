@@ -4,7 +4,10 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
 
@@ -24,7 +27,11 @@ class MainActivity : ComponentActivity() {
                     background = Screen,
                     surface = Color(0xFF161B22),
                 )
-            ) { NotesApp() }
+            ) {
+                CompositionLocalProvider(
+                    LocalTextSelectionColors provides TextSelectionColors(NotesBlue, NotesBlue.copy(alpha = 0.3f))
+                ) { NotesApp() }
+            }
         }
     }
 }

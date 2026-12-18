@@ -1,26 +1,32 @@
 package app.notes
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
@@ -37,20 +43,13 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -68,8 +67,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -79,6 +81,85 @@ import java.util.Locale
 
 private val Muted = Color(0xFFB8C0CC)
 private val CardText = Color(0xFF3A424C)
+private val PanelBg = Color(0xFF171C23)
+private val Chip = Color(0xFF232A33)
+private val Danger = Color(0xFFFF6B6B)
+private val Gold = Color(0xFFE8A200)
+
+// ---------- small building blocks (no system dialogs or menus anywhere) ----------
+
+@Composable
+private fun Sheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    BackHandler(onBack = onDismiss)
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+    ) {
+        AnimatedVisibility(
+            visible = shown,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween<IntOffset>(260)) { it } + fadeIn(tween(200)),
+        ) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(PanelBg)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                    .navigationBarsPadding().imePadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+            ) {
+                Box(Modifier.align(Alignment.CenterHorizontally).width(36.dp).height(4.dp).clip(CircleShape).background(Color(0xFF3A424C)))
+                Spacer(Modifier.height(16.dp))
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PillButton(text: String, filled: Boolean, color: Color = NotesBlue, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (filled) color.copy(alpha = if (enabled) 1f else 0.35f) else Chip)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 11.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = if (filled) Color.White else if (color == NotesBlue) Color.White else color, fontWeight = FontWeight.SemiBold, fontSize = 15.sp) }
+}
+
+@Composable
+private fun SelectChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(50)).background(if (selected) NotesBlue else Chip)
+            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp)
+    ) { Text(text, fontSize = 14.sp, color = Color.White) }
+}
+
+@Composable
+private fun DrawerRow(label: String, selected: Boolean, accent: Boolean = false, onClick: () -> Unit) {
+    Box(
+        Modifier.padding(horizontal = 12.dp, vertical = 2.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(if (selected) NotesBlue.copy(alpha = 0.22f) else Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp)
+    ) {
+        Text(label, fontSize = 16.sp, color = if (accent) NotesBlue else Color.White,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+@Composable
+private fun SheetTitle(text: String) {
+    Text(text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(bottom = 14.dp))
+}
+
+@Composable
+private fun SheetLabel(text: String) {
+    Text(text, fontSize = 13.sp, color = Muted, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+}
+
+// ---------- screens ----------
 
 @Composable
 fun NotesApp() {
@@ -135,34 +216,33 @@ private fun Home(onOpen: (String) -> Unit) {
 
     ModalNavigationDrawer(
         drawerState = drawer,
+        scrimColor = Color.Black.copy(alpha = 0.5f),
         drawerContent = {
-            ModalDrawerSheet {
-                Text("Notes", fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(24.dp, 40.dp, 24.dp, 16.dp))
+            ModalDrawerSheet(
+                drawerContainerColor = Color(0xFF12161C),
+                drawerShape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+            ) {
+                Text("Notes", fontSize = 28.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(28.dp, 48.dp, 24.dp, 20.dp))
                 fun go(s: String) { section = s; scope.launch { drawer.close() } }
-                NavigationDrawerItem(label = { Text("All notes") }, selected = section == "all", onClick = { go("all") },
-                    modifier = Modifier.padding(horizontal = 12.dp))
-                NavigationDrawerItem(label = { Text("Favorites") }, selected = section == "fav", onClick = { go("fav") },
-                    modifier = Modifier.padding(horizontal = 12.dp))
-                NavigationDrawerItem(label = { Text("Quick notes") }, selected = section == "quick", onClick = { go("quick") },
-                    modifier = Modifier.padding(horizontal = 12.dp))
-                HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
+                DrawerRow("All notes", section == "all") { go("all") }
+                DrawerRow("Favorites", section == "fav") { go("fav") }
+                DrawerRow("Quick notes", section == "quick") { go("quick") }
+                Spacer(Modifier.height(10.dp))
+                Text("Notebooks", fontSize = 13.sp, color = Muted, modifier = Modifier.padding(start = 28.dp, bottom = 4.dp))
                 Store.notebooks.forEach { nb ->
-                    NavigationDrawerItem(label = { Text(nb.name) }, selected = section == "nb:${nb.id}",
-                        onClick = { go("nb:${nb.id}") }, modifier = Modifier.padding(horizontal = 12.dp))
+                    DrawerRow(nb.name, section == "nb:${nb.id}") { go("nb:${nb.id}") }
                 }
-                NavigationDrawerItem(label = { Text("New notebook", color = NotesBlue) }, selected = false,
-                    onClick = { newNotebook = true }, modifier = Modifier.padding(horizontal = 12.dp))
-                HorizontalDivider(Modifier.padding(vertical = 8.dp, horizontal = 24.dp))
-                NavigationDrawerItem(label = { Text("Trash") }, selected = section == "trash", onClick = { go("trash") },
-                    modifier = Modifier.padding(horizontal = 12.dp))
+                DrawerRow("New notebook", false, accent = true) { scope.launch { drawer.close() }; newNotebook = true }
+                Spacer(Modifier.height(10.dp))
+                DrawerRow("Trash", section == "trash") { go("trash") }
             }
         },
     ) {
         Box(Modifier.fillMaxSize().background(Screen)) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Filled.Menu, "Menu") }
+                    IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Filled.Menu, "Menu", tint = Color.White) }
                     if (searching) {
                         BasicTextField(
                             value = query, onValueChange = { query = it }, singleLine = true,
@@ -174,24 +254,32 @@ private fun Home(onOpen: (String) -> Unit) {
                                 inner()
                             },
                         )
-                        TextButton(onClick = { searching = false; query = "" }) { Text("Cancel") }
-                    } else {
-                        Text(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
-                        if (section == "trash" && notes.isNotEmpty()) {
-                            TextButton(onClick = { Store.emptyTrash() }) { Text("Empty") }
+                        Box(Modifier.clip(RoundedCornerShape(50)).clickable { searching = false; query = "" }.padding(12.dp)) {
+                            Text("Cancel", color = NotesBlue, fontSize = 15.sp)
                         }
-                        IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search") }
+                    } else {
+                        Text(title, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = Color.White,
+                            modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        if (section == "trash" && notes.isNotEmpty()) {
+                            Box(Modifier.clip(RoundedCornerShape(50)).clickable { Store.emptyTrash() }.padding(12.dp)) {
+                                Text("Empty", color = Danger, fontSize = 15.sp)
+                            }
+                        }
+                        IconButton(onClick = { searching = true }) { Icon(Icons.Filled.Search, "Search", tint = Color.White) }
                     }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clip(RoundedCornerShape(50)).background(if (colorFilter == 0) NotesBlue else Color(0xFF232A33))
-                        .clickable { colorFilter = 0 }.padding(horizontal = 14.dp, vertical = 6.dp)) { Text("All", fontSize = 13.sp) }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SelectChip("All", colorFilter == 0) { colorFilter = 0 }
                     LabelColors.forEachIndexed { i, c ->
                         val sel = colorFilter == i + 1
-                        Box(Modifier.size(28.dp).clip(CircleShape).background(c)
-                            .then(if (sel) Modifier.border(BorderStroke(2.5.dp, Color.White), CircleShape) else Modifier)
-                            .clickable { colorFilter = if (sel) 0 else i + 1 })
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).background(c)
+                                .then(if (sel) Modifier.border(BorderStroke(2.5.dp, Color.White), CircleShape) else Modifier)
+                                .clickable { colorFilter = if (sel) 0 else i + 1 }
+                        )
                     }
                 }
                 if (notes.isEmpty()) {
@@ -218,46 +306,50 @@ private fun Home(onOpen: (String) -> Unit) {
                         val nbId = if (section.startsWith("nb:")) section.removePrefix("nb:") else null
                         onOpen(Store.create(nbId).id)
                     },
+                    shape = RoundedCornerShape(20.dp),
                     containerColor = NotesBlue, contentColor = Color.White,
                     modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(20.dp),
                 ) { Icon(Icons.Filled.Add, "New note") }
             }
+
+            trashTarget?.let { n ->
+                Sheet(onDismiss = { trashTarget = null }) {
+                    SheetTitle(n.title.ifBlank { "Untitled" })
+                    Text(plainPreview(n.body).take(120), color = Muted, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PillButton("Restore", filled = true) { Store.restore(n.id); trashTarget = null }
+                        PillButton("Delete forever", filled = false, color = Danger) { Store.deleteForever(n.id); trashTarget = null }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+
+            if (newNotebook) {
+                var name by remember { mutableStateOf("") }
+                Sheet(onDismiss = { newNotebook = false }) {
+                    SheetTitle("New notebook")
+                    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Chip).padding(16.dp)) {
+                        BasicTextField(
+                            value = name, onValueChange = { name = it }, singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 18.sp), cursorBrush = SolidColor(NotesBlue),
+                            modifier = Modifier.fillMaxWidth(),
+                            decorationBox = { inner -> if (name.isEmpty()) Text("Notebook name", color = Muted, fontSize = 18.sp); inner() },
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    PillButton("Create", filled = true, enabled = name.isNotBlank()) { Store.addNotebook(name); newNotebook = false }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
         }
-    }
-
-    trashTarget?.let { n ->
-        AlertDialog(
-            onDismissRequest = { trashTarget = null },
-            title = { Text(n.title.ifBlank { "Untitled" }) },
-            text = { Text("Restore this note, or delete it for good?") },
-            confirmButton = { TextButton(onClick = { Store.restore(n.id); trashTarget = null }) { Text("Restore") } },
-            dismissButton = { TextButton(onClick = { Store.deleteForever(n.id); trashTarget = null }) { Text("Delete forever", color = Color(0xFFFF6B6B)) } },
-        )
-    }
-
-    if (newNotebook) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { newNotebook = false },
-            title = { Text("New notebook") },
-            text = {
-                BasicTextField(value = name, onValueChange = { name = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 18.sp), cursorBrush = SolidColor(NotesBlue),
-                    modifier = Modifier.fillMaxWidth(),
-                    decorationBox = { inner -> if (name.isEmpty()) Text("Notebook name", color = Muted, fontSize = 18.sp); inner() })
-            },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank(), onClick = { Store.addNotebook(name); newNotebook = false }) { Text("Create") }
-            },
-            dismissButton = { TextButton(onClick = { newNotebook = false }) { Text("Cancel") } },
-        )
     }
 }
 
 @Composable
 private fun NoteCard(n: Note, onClick: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .background(PaperColors[n.paper % PaperColors.size]).clickable(onClick = onClick).padding(14.dp)
     ) {
         if (n.title.isNotBlank()) {
@@ -265,14 +357,14 @@ private fun NoteCard(n: Note, onClick: () -> Unit) {
             Spacer(Modifier.height(4.dp))
         }
         if (n.body.isNotBlank()) {
-            Text(n.body, color = CardText, fontSize = 14.sp, maxLines = 7, overflow = TextOverflow.Ellipsis)
+            Text(plainPreview(n.body), color = CardText, fontSize = 14.sp, maxLines = 7, overflow = TextOverflow.Ellipsis)
         }
         if (n.title.isBlank() && n.body.isBlank()) Text("Empty note", color = CardText, fontSize = 14.sp)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(n.updatedAt)), color = CardText, fontSize = 12.sp, modifier = Modifier.weight(1f))
             if (n.label > 0) Box(Modifier.size(10.dp).clip(CircleShape).background(LabelColors[n.label - 1]))
-            if (n.favorite) Icon(Icons.Filled.Star, "Favorite", tint = Color(0xFFE8A200), modifier = Modifier.padding(start = 6.dp).size(16.dp))
+            if (n.favorite) Icon(Icons.Filled.Star, "Favorite", tint = Gold, modifier = Modifier.padding(start = 6.dp).size(16.dp))
         }
     }
 }
@@ -281,78 +373,122 @@ private fun NoteCard(n: Note, onClick: () -> Unit) {
 private fun Editor(id: String, onClose: () -> Unit) {
     val live = Store.get(id) ?: return
     var title by remember(id) { mutableStateOf(live.title) }
-    var body by remember(id) { mutableStateOf(live.body) }
-    var menu by remember { mutableStateOf(false) }
+    var bodyTf by remember(id) { mutableStateOf(TextFieldValue(live.body)) }
+    var options by remember { mutableStateOf(false) }
     val paper = PaperColors[live.paper % PaperColors.size]
+    val mdStyle = remember { MarkdownTransformation(Ink, NotesBlue) }
 
     fun save() {
         val cur = Store.get(id) ?: return
-        if (cur.title != title || cur.body != body) Store.update(cur.copy(title = title, body = body))
+        if (cur.title != title || cur.body != bodyTf.text) Store.update(cur.copy(title = title, body = bodyTf.text))
     }
 
     fun edit(f: (Note) -> Note) {
         val cur = Store.get(id) ?: return
-        Store.update(f(cur.copy(title = title, body = body)))
+        Store.update(f(cur.copy(title = title, body = bodyTf.text)))
     }
 
-    LaunchedEffect(title, body) { delay(600); save() }
+    LaunchedEffect(title, bodyTf.text) { delay(600); save() }
     DisposableEffect(id) {
         onDispose {
             if (Store.get(id) != null) {
-                if (title.isBlank() && body.isBlank()) Store.deleteForever(id) else save()
+                if (title.isBlank() && bodyTf.text.isBlank()) Store.deleteForever(id) else save()
             }
         }
     }
 
-    Column(Modifier.fillMaxSize().background(paper).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.Filled.ArrowBack, "Back", tint = Ink) }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { edit { it.copy(favorite = !it.favorite) } }) {
-                Icon(Icons.Filled.Star, "Favorite", tint = if (live.favorite) Color(0xFFE8A200) else Ink.copy(alpha = 0.35f))
-            }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More", tint = Ink) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(Modifier.size(26.dp).clip(CircleShape).border(1.5.dp, Muted, CircleShape)
-                            .clickable { edit { it.copy(label = 0) }; menu = false })
-                        LabelColors.forEachIndexed { i, c ->
-                            Box(Modifier.size(26.dp).clip(CircleShape).background(c)
-                                .then(if (live.label == i + 1) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
-                                .clickable { edit { it.copy(label = i + 1) }; menu = false })
-                        }
-                    }
-                    HorizontalDivider()
-                    if (live.notebookId != null) {
-                        DropdownMenuItem(text = { Text("Remove from notebook") }, onClick = { edit { it.copy(notebookId = null) }; menu = false })
-                    }
-                    Store.notebooks.filter { it.id != live.notebookId }.forEach { nb ->
-                        DropdownMenuItem(text = { Text("Move to ${nb.name}") }, onClick = { edit { it.copy(notebookId = nb.id) }; menu = false })
-                    }
-                    HorizontalDivider()
-                    DropdownMenuItem(
-                        text = { Text("Move to trash", color = Color(0xFFFF6B6B)) },
-                        leadingIcon = { Icon(Icons.Filled.Delete, null, tint = Color(0xFFFF6B6B)) },
-                        onClick = { menu = false; save(); Store.trash(id); onClose() },
-                    )
+    Box(Modifier.fillMaxSize().background(paper)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { Icon(Icons.Filled.ArrowBack, "Back", tint = Ink) }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { edit { it.copy(favorite = !it.favorite) } }) {
+                    Icon(Icons.Filled.Star, "Favorite", tint = if (live.favorite) Gold else Ink.copy(alpha = 0.3f))
                 }
+                IconButton(onClick = { options = true }) { Icon(Icons.Filled.MoreVert, "Options", tint = Ink) }
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                BasicTextField(
+                    value = title, onValueChange = { title = it },
+                    textStyle = TextStyle(color = Ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
+                    cursorBrush = SolidColor(NotesBlue), modifier = Modifier.fillMaxWidth(),
+                    decorationBox = { inner ->
+                        if (title.isEmpty()) Text("Title", color = Ink.copy(alpha = 0.4f), fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                        inner()
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+                BasicTextField(
+                    value = bodyTf, onValueChange = { bodyTf = it },
+                    textStyle = TextStyle(color = Ink, fontSize = 17.sp, lineHeight = 1.5.em),
+                    cursorBrush = SolidColor(NotesBlue),
+                    visualTransformation = mdStyle,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp),
+                    decorationBox = { inner ->
+                        if (bodyTf.text.isEmpty()) Text("Write in Markdown", color = Ink.copy(alpha = 0.4f), fontSize = 17.sp)
+                        inner()
+                    },
+                )
+            }
+            // Markdown tools sit right above the keyboard
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                @Composable
+                fun Tool(label: String, weight: FontWeight = FontWeight.Medium, onClick: () -> Unit) {
+                    Box(
+                        Modifier.clip(RoundedCornerShape(12.dp)).background(Ink.copy(alpha = 0.08f))
+                            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp)
+                    ) { Text(label, color = Ink, fontSize = 15.sp, fontWeight = weight) }
+                }
+                Tool("H") { bodyTf = mdPrefixLine(bodyTf, "# ") }
+                Tool("B", FontWeight.Bold) { bodyTf = mdWrap(bodyTf, "**") }
+                Tool("I") { bodyTf = mdWrap(bodyTf, "*") }
+                Tool("List") { bodyTf = mdPrefixLine(bodyTf, "- ") }
+                Tool("Checklist") { bodyTf = mdPrefixLine(bodyTf, "- [ ] ") }
+                Tool("Quote") { bodyTf = mdPrefixLine(bodyTf, "> ") }
+                Tool("Code") { bodyTf = mdWrap(bodyTf, "`") }
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            BasicTextField(
-                value = title, onValueChange = { title = it },
-                textStyle = TextStyle(color = Ink, fontSize = 26.sp, fontWeight = FontWeight.SemiBold),
-                cursorBrush = SolidColor(NotesBlue), modifier = Modifier.fillMaxWidth(),
-                decorationBox = { inner -> if (title.isEmpty()) Text("Title", color = Ink.copy(alpha = 0.4f), fontSize = 26.sp, fontWeight = FontWeight.SemiBold); inner() },
-            )
-            Spacer(Modifier.height(12.dp))
-            BasicTextField(
-                value = body, onValueChange = { body = it },
-                textStyle = TextStyle(color = Ink, fontSize = 17.sp, lineHeight = 26.sp),
-                cursorBrush = SolidColor(NotesBlue), modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp),
-                decorationBox = { inner -> if (body.isEmpty()) Text("Start writing", color = Ink.copy(alpha = 0.4f), fontSize = 17.sp); inner() },
-            )
+
+        if (options) {
+            Sheet(onDismiss = { options = false }) {
+                SheetTitle("Note options")
+                SheetLabel("Color label")
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape).border(2.dp, if (live.label == 0) Color.White else Color(0xFF3A424C), CircleShape)
+                            .clickable { edit { it.copy(label = 0) } }
+                    )
+                    LabelColors.forEachIndexed { i, c ->
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape).background(c)
+                                .then(if (live.label == i + 1) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
+                                .clickable { edit { it.copy(label = i + 1) } }
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                SheetLabel("Notebook")
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SelectChip("None", live.notebookId == null) { edit { it.copy(notebookId = null) } }
+                    Store.notebooks.forEach { nb ->
+                        SelectChip(nb.name, live.notebookId == nb.id) { edit { it.copy(notebookId = nb.id) } }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Chip)
+                        .clickable { options = false; save(); Store.trash(id); onClose() }.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Delete, null, tint = Danger)
+                    Spacer(Modifier.width(12.dp))
+                    Text("Move to trash", color = Danger, fontSize = 16.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
         }
     }
 }
