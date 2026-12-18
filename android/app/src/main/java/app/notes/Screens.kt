@@ -304,6 +304,9 @@ fun SignInScreen(onSkip: () -> Unit) {
                     .clickable(interactionSource = src, indication = null) { scope.launch { Sync.signIn(context) } },
                 contentAlignment = Alignment.Center,
             ) { Text("Continue with Google", color = if (pal.dark) CardInk else Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+            if (Sync.status != "Not signed in" && !Sync.signedIn) {
+                Text(Sync.status, color = pal.danger, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
+            }
             Text("Notes can only open the files it creates in your Drive.", color = pal.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
             val skip = remember { MutableInteractionSource() }
             Box(Modifier.padding(top = 6.dp).height(44.dp).pressScale(skip).clickable(interactionSource = skip, indication = null, onClick = onSkip).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {

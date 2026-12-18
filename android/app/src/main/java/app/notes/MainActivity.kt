@@ -29,11 +29,17 @@ val Ink = Color(0xFF1B1F24)
 
 class MainActivity : ComponentActivity() {
     private val authLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
-        try {
-            val res = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(r.data!!)
-            Sync.onAuthorized(res.toGoogleSignInAccount()?.email)
-        } catch (e: Exception) {
-            Sync.status = "Sign-in cancelled"
+        val data = r.data
+        if (r.resultCode != android.app.Activity.RESULT_OK || data == null) {
+            Sync.status = "Google closed the sign-in without finishing (code ${r.resultCode}). " +
+                "This usually means the Google Cloud OAuth client for app.notes and this build's SHA-1 is missing or not matching."
+        } else {
+            try {
+                val res = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
+                Sync.onAuthorized(res.toGoogleSignInAccount()?.email)
+            } catch (e: Exception) {
+                Sync.status = "Sign-in failed: ${e.message}"
+            }
         }
     }
 
