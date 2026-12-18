@@ -38,5 +38,6 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_checklist_info" />
         </receiver>
         <service android:name=".ChecklistService" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <meta-data android:name="com.google.mlkit.vision.DEPENDENCIES" android:value="ocr" />
     </application>
 </manifest>
