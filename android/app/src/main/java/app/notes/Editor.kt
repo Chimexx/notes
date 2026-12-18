@@ -85,9 +85,6 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     var popup by remember { mutableStateOf("") }          // "", "menu", "colors", "notebook"
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var viewing by remember { mutableStateOf<Attachment?>(null) }
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri -> if (uri != null) scope.launch { save(); Attach.add(Sync.appCtx, uri, id) } }
     val titleFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(id) {
         // A brand new note opens with the cursor in the title.
@@ -127,6 +124,9 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         val cur = Store.get(id) ?: return
         Store.update(f(cur.copy(title = title, body = body.text)))
     }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) scope.launch { save(); Attach.add(Sync.appCtx, uri, id) } }
 
     LaunchedEffect(title, body.text) { delay(600); save() }
     DisposableEffect(id) {
