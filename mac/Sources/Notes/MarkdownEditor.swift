@@ -14,6 +14,9 @@ final class EditorActions: ObservableObject {
         tv.window?.makeFirstResponder(tv)
     }
 
+    func undo() { textView?.undoManager?.undo() }
+    func redo() { textView?.undoManager?.redo() }
+
     func prefix(_ p: String) {
         guard let tv = textView else { return }
         let ns = tv.string as NSString
@@ -27,9 +30,15 @@ struct MarkdownEditor: NSViewRepresentable {
     @Binding var text: String
     var actions: EditorActions
 
-    private static let ink = NSColor(srgbRed: 0x1B / 255, green: 0x1F / 255, blue: 0x24 / 255, alpha: 1)
+    private static let ink = NSColor(srgbRed: 0x1C / 255, green: 0x24 / 255, blue: 0x30 / 255, alpha: 1)
     private static let accent = NSColor(srgbRed: 0x25 / 255, green: 0x7D / 255, blue: 0xE0 / 255, alpha: 1)
     private static let base = NSFont.systemFont(ofSize: 16)
+    private static let lineStyle: NSParagraphStyle = {
+        let p = NSMutableParagraphStyle()
+        p.minimumLineHeight = 27
+        p.maximumLineHeight = 27
+        return p
+    }()
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
@@ -44,7 +53,7 @@ struct MarkdownEditor: NSViewRepresentable {
         tv.textContainerInset = NSSize(width: 0, height: 6)
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.isAutomaticDashSubstitutionEnabled = false
-        tv.typingAttributes = [.font: Self.base, .foregroundColor: Self.ink]
+        tv.typingAttributes = [.font: Self.base, .foregroundColor: Self.ink, .paragraphStyle: Self.lineStyle]
         tv.string = text
         Self.style(tv)
         actions.textView = tv
@@ -80,7 +89,7 @@ struct MarkdownEditor: NSViewRepresentable {
         let full = NSRange(location: 0, length: ns.length)
         let dim = ink.withAlphaComponent(0.4)
         storage.beginEditing()
-        storage.setAttributes([.font: base, .foregroundColor: ink], range: full)
+        storage.setAttributes([.font: base, .foregroundColor: ink, .paragraphStyle: lineStyle], range: full)
 
         ns.enumerateSubstrings(in: full, options: .byLines) { sub, r, _, _ in
             guard let line = sub else { return }

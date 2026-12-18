@@ -33,11 +33,11 @@ extension Color {
 
 enum Palette {
     static let blue = Color(hex: 0x257DE0)
-    static let ink = Color(hex: 0x1B1F24)
+    static let ink = Color(hex: 0x1C2430)
     static let cardText = Color(hex: 0x3A424C)
     static let screen = Color(hex: 0x0E1116)
     static let gold = Color(hex: 0xE8A200)
-    static let paper: [Color] = [0xDCE9EC, 0xFBF1CB, 0xE9E3F5, 0xDFECDD, 0xDCE8FA, 0xF9E2DF, 0xF4F4F1, 0xF0E8DB].map { Color(hex: $0) }
+    static let paper: [Color] = [0xDCE9EC, 0xFBF1CB, 0xE9E3F5, 0xDFECDD, 0xDCE8FA, 0xF9E2DF, 0xFFFFFF, 0xF0E8DB].map { Color(hex: $0) }
     static let labels: [Color] = [0xCF4141, 0xE2791B, 0xE8B90C, 0x2F9155, 0x257DE0, 0x8352C6].map { Color(hex: $0) }
 }
 
@@ -62,4 +62,16 @@ func plainPreview(_ md: String) -> String {
         }
         return l
     }.joined(separator: "\n")
+}
+
+/// Colours taken from the Mac design.
+enum Mac {
+    static let screen = Color(hex: 0xF3F5F8)
+    static let side = Color(hex: 0xE6EAF1)
+    static let selected = Color(hex: 0xDCEBFB)
+    static let selectedRail = Color(hex: 0xCBE1F9)
+    static let muted = Color(hex: 0x586273)
+    static let border = Color(hex: 0xD5DBE5)
+    static let inputBorder = Color(hex: 0xCBD2DD)
+    static let editorMuted = Color(hex: 0x48525F)
 }

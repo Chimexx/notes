@@ -1,4 +1,8 @@
 import SwiftUI
+import UniformTypeIdentifiers
+
+// The Mac screens follow the design files MacLibrary and MacEditor: flat surfaces, a 236 pt sidebar that
+// folds into a 72 pt icon rail when a note is open, a 272 pt note list, the paper, and a 248 pt inspector.
 
 enum NavSection: Hashable {
     case all, favorites, quick, locked, attachments, trash
@@ -28,192 +32,388 @@ private let shortDate: DateFormatter = {
     let f = DateFormatter(); f.dateFormat = "MMM d"; return f
 }()
 
+private let monthFormat: DateFormatter = {
+    let f = DateFormatter(); f.dateFormat = "MMMM"; return f
+}()
+
+private let monthYearFormat: DateFormatter = {
+    let f = DateFormatter(); f.dateFormat = "MMMM yyyy"; return f
+}()
+
 func dateText(_ ms: Int64) -> String { shortDate.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)) }
+
+private func monthTitle(_ ms: Int64) -> String {
+    let d = Date(timeIntervalSince1970: Double(ms) / 1000)
+    let sameYear = Calendar.current.component(.year, from: d) == Calendar.current.component(.year, from: Date())
+    return (sameYear ? monthFormat : monthYearFormat).string(from: d)
+}
+
+private func sectionTitle(_ s: NavSection, _ store: Store) -> String {
+    switch s {
+    case .all: return "All notes"
+    case .favorites: return "Favorites"
+    case .quick: return "Quick notes"
+    case .locked: return "Locked notes"
+    case .attachments: return "Attachments"
+    case .trash: return "Trash"
+    case .notebook(let id): return store.notebooks.first { $0.id == id }?.name ?? "Notebook"
+    }
+}
+
+private func notebookId(_ s: NavSection) -> String? {
+    if case .notebook(let id) = s { return id }
+    return nil
+}
+
+private let labelNames = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"]
+
+// MARK: - Root
 
 struct ContentView: View {
     @StateObject private var store = Store()
     @Local private var section: NavSection = .all
     @Local private var openId: String? = nil
+    @Local private var showSync = false
+    @Local private var showNewNotebook = false
 
     var body: some View {
-        ZStack {
-            AppBackground()
-            HStack(spacing: 0) {
-                Sidebar(store: store, section: $section, openId: $openId, compact: openId != nil)
-                if let id = openId, store.note(id) != nil {
-                    NoteListColumn(store: store, section: section, openId: $openId)
-                    EditorView(store: store, id: id) { openId = nil }
-                        .id(id)
-                } else {
-                    Library(store: store, section: section) { openId = $0 }
-                }
+        let editing = openId != nil && store.note(openId ?? "") != nil
+        HStack(spacing: 0) {
+            if editing {
+                Rail(section: $section, openId: $openId, showSync: $showSync)
+                NoteListColumn(store: store, section: section, openId: $openId)
+                EditorView(store: store, id: openId ?? "") { openId = nil }
+                    .id(openId ?? "")
+            } else {
+                Sidebar(store: store, section: $section, openId: $openId,
+                        showSync: $showSync, showNewNotebook: $showNewNotebook)
+                Library(store: store, section: section) { openId = $0 }
             }
         }
+        .background(Mac.screen)
+        .ignoresSafeArea()
         .preferredColorScheme(.light)
         .frame(minWidth: 960, minHeight: 600)
+        .sheet(isPresented: $showSync) { SyncSheet { showSync = false } }
+        .sheet(isPresented: $showNewNotebook) {
+            NewNotebookSheet { name in
+                if let name = name { store.addNotebook(name) }
+                showNewNotebook = false
+            }
+        }
     }
 }
 
-// MARK: - Sidebar
+// MARK: - Sidebar (236 pt)
+
+private struct NavRow: View {
+    let g: G
+    let title: String
+    var count: Int? = nil
+    let selected: Bool
+    let action: () -> Void
+    @Local private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Glyph(g: g, size: 21, color: Palette.ink, active: hover)
+                Text(title)
+                    .font(.system(size: 14, weight: selected ? .semibold : .medium))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let c = count, c > 0 {
+                    Text("\(c)").font(.system(size: 12)).foregroundStyle(Mac.muted)
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(selected ? Mac.selected : (hover ? Color.black.opacity(0.045) : Color.clear)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+    }
+}
 
 struct Sidebar: View {
     @ObservedObject var store: Store
     @Binding var section: NavSection
     @Binding var openId: String?
-    let compact: Bool
-    @Local private var adding = false
-    @Local private var newName = ""
-    @Local private var showSync = false
+    @Binding var showSync: Bool
+    @Binding var showNewNotebook: Bool
     @ObservedObject private var sync = SyncEngine.shared
 
-    private func count(_ s: NavSection) -> Int {
-        visibleNotes(store, s, colorFilter: 0, query: "").count
-    }
+    private var live: [Note] { store.notes.filter { $0.trashedAt == nil } }
 
-    private func select(_ s: NavSection) { section = s; openId = nil }
-
-    @ViewBuilder private func selectedBackground(_ on: Bool) -> some View {
-        if on {
-            Color.clear.glass(RoundedRectangle(cornerRadius: 14, style: .continuous), tint: Palette.blue.opacity(0.28))
-        }
-    }
-
-    private func item(_ s: NavSection, _ icon: String, _ title: String) -> some View {
-        let selected = section == s
-        return Button { select(s) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 14, weight: .regular)).frame(width: 20)
-                if !compact {
-                    Text(title).font(.system(size: 14, weight: selected ? .semibold : .regular))
-                    Spacer(minLength: 4)
-                    Text("\(count(s))").font(.system(size: 12)).foregroundStyle(Palette.ink.opacity(0.55))
-                }
+    private func importMarkdown() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.message = "Choose Markdown files or a folder of them"
+        guard panel.runModal() == .OK else { return }
+        var files: [URL] = []
+        for url in panel.urls {
+            var isDir: ObjCBool = false
+            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+            if isDir.boolValue {
+                let list = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
+                files += list.filter { ["md", "markdown", "txt"].contains($0.pathExtension.lowercased()) }
+            } else {
+                files.append(url)
             }
-            .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-            .padding(.horizontal, compact ? 0 : 12)
-            .frame(height: 36)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Palette.ink)
-        .background { selectedBackground(selected) }
-        .help(title)
+        for f in files {
+            guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
+            var n = store.create(notebookId: notebookId(section))
+            n.title = f.deletingPathExtension().lastPathComponent
+            n.body = text
+            store.update(n)
+        }
     }
 
-    private func commitNotebook() {
-        if !newName.trimmingCharacters(in: .whitespaces).isEmpty { store.addNotebook(newName) }
-        newName = ""; adding = false
+    private var syncLine: String {
+        if !sync.signedIn { return "Not signed in" }
+        return sync.syncing ? "Syncing\u{2026}" : sync.status
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Spacer().frame(height: 30)   // room for the window buttons
-            item(.all, "note.text", "All notes")
-            item(.favorites, "star", "Favorites")
-            item(.quick, "bolt", "Quick notes")
-            item(.locked, "lock", "Locked notes")
-            item(.attachments, "paperclip", "Attachments")
-            item(.trash, "trash", "Trash")
-            if !compact {
-                Rectangle().fill(Palette.ink.opacity(0.12)).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 8)
-                ForEach(store.notebooks) { nb in
-                    item(.notebook(nb.id), "folder", nb.name)
-                        .contextMenu {
-                            Button("Delete notebook", role: .destructive) {
-                                if case .notebook(let cur) = section, cur == nb.id { section = .all }
-                                store.deleteNotebook(nb.id)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 2) {
+                NavRow(g: .note, title: "All notes", count: live.count, selected: section == .all) { section = .all }
+                NavRow(g: .star, title: "Favorites", count: live.filter { $0.favorite }.count, selected: section == .favorites) { section = .favorites }
+                NavRow(g: .bolt, title: "Quick notes", count: live.filter { $0.quick }.count, selected: section == .quick) { section = .quick }
+                NavRow(g: .lock, title: "Locked notes", selected: section == .locked) { section = .locked }
+                NavRow(g: .clip, title: "Attachments", selected: section == .attachments) { section = .attachments }
+                NavRow(g: .trash, title: "Trash", count: store.notes.filter { $0.trashedAt != nil }.count, selected: section == .trash) { section = .trash }
+            }
+            Rectangle().fill(Mac.border).frame(height: 1).padding(.vertical, 10).padding(.horizontal, 4)
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(store.notebooks) { nb in
+                        NavRow(g: .book, title: nb.name,
+                               count: live.filter { $0.notebookId == nb.id }.count,
+                               selected: section == .notebook(nb.id)) { section = .notebook(nb.id) }
+                            .contextMenu {
+                                Button("Delete notebook") {
+                                    if section == .notebook(nb.id) { section = .all }
+                                    store.deleteNotebook(nb.id)
+                                }
                             }
-                        }
-                }
-                if adding {
-                    HStack(spacing: 8) {
-                        Image(systemName: "folder.badge.plus").font(.system(size: 13)).foregroundStyle(Palette.ink.opacity(0.55))
-                        TextField("Notebook name", text: $newName)
-                            .textFieldStyle(.plain).font(.system(size: 14))
-                            .onSubmit { commitNotebook() }
-                        Button { newName = ""; adding = false } label: {
-                            Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(Palette.ink.opacity(0.35))
-                        }.buttonStyle(.plain)
                     }
-                    .padding(.horizontal, 12).frame(height: 36)
-                    .glass(Capsule())
-                    .padding(.top, 4)
-                } else {
-                    Button { adding = true } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "plus").font(.system(size: 13, weight: .medium)).frame(width: 20)
-                            Text("New notebook").font(.system(size: 14))
-                            Spacer()
-                        }
-                        .padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).foregroundStyle(Palette.blue)
+                    NavRow(g: .plus, title: "New notebook", selected: false) { showNewNotebook = true }
                 }
             }
-            Spacer()
-            Button { showSync = true } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: sync.signedIn ? "arrow.triangle.2.circlepath" : "icloud.and.arrow.up")
-                        .font(.system(size: 14)).frame(width: 20)
-                    if !compact {
-                        Text(sync.signedIn ? (sync.syncing ? "Syncing\u{2026}" : sync.status) : "Sign in to sync")
-                            .font(.system(size: 12.5)).lineLimit(1)
-                            .foregroundStyle(sync.signedIn ? Palette.ink.opacity(0.6) : Palette.blue)
-                        Spacer()
-                    }
-                }
-                .padding(.horizontal, compact ? 0 : 12).frame(height: 44)
-                .frame(maxWidth: .infinity, alignment: compact ? .center : .leading)
-                .contentShape(Rectangle())
+            Spacer(minLength: 8)
+            VStack(spacing: 2) {
+                NavRow(g: .up, title: "Import", selected: false, action: importMarkdown)
+                SyncLine(text: syncLine) { showSync = true }
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(sync.signedIn ? Palette.ink.opacity(0.6) : Palette.blue)
-            .sheet(isPresented: $showSync) { SyncSheet { showSync = false } }
         }
-        .padding(.horizontal, 10).padding(.vertical, 12)
-        .frame(width: compact ? 72 : 236)
+        .padding(.top, 38).padding(.bottom, 14).padding(.horizontal, 10)
+        .frame(width: 236)
         .frame(maxHeight: .infinity, alignment: .top)
-        .glass(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .padding(12)
+        .background(Mac.side)
     }
 }
 
-// MARK: - Library (grid)
+private struct SyncLine: View {
+    let text: String
+    let action: () -> Void
+    @Local private var hover = false
 
-struct FoldCorner: Shape {
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Glyph(g: .sync, size: 21, color: Mac.muted, active: hover)
+                Text(text).font(.system(size: 12)).foregroundStyle(Mac.muted).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hover ? Color.black.opacity(0.045) : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+    }
+}
+
+// MARK: - Icon rail (72 pt, shown while a note is open)
+
+struct Rail: View {
+    @Binding var section: NavSection
+    @Binding var openId: String?
+    @Binding var showSync: Bool
+
+    private func pick(_ s: NavSection) { section = s; openId = nil }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            IconButton(g: .note, selected: section == .all ? Mac.selectedRail : nil, help: "All notes") { pick(.all) }
+            IconButton(g: .star, selected: section == .favorites ? Mac.selectedRail : nil, help: "Favorites") { pick(.favorites) }
+            IconButton(g: .bolt, selected: section == .quick ? Mac.selectedRail : nil, help: "Quick notes") { pick(.quick) }
+            IconButton(g: .trash, selected: section == .trash ? Mac.selectedRail : nil, help: "Trash") { pick(.trash) }
+            Spacer()
+            IconButton(g: .sync, tint: Mac.muted, help: "Sync") { showSync = true }
+        }
+        .padding(.top, 38).padding(.bottom, 14)
+        .frame(width: 72)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Mac.side)
+    }
+}
+
+// MARK: - Library
+
+private struct FoldShape: Shape {
+    var cut: CGFloat
+    var radius: CGFloat = 14
+
+    var animatableData: CGFloat {
+        get { cut }
+        set { cut = newValue }
+    }
+
     func path(in r: CGRect) -> Path {
         var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
+        p.move(to: CGPoint(x: r.minX + radius, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - cut, y: r.minY))
+        if cut > 0 {
+            p.addLine(to: CGPoint(x: r.maxX, y: r.minY + cut))
+        } else {
+            p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY), tangent2End: CGPoint(x: r.maxX, y: r.minY + radius), radius: radius)
+        }
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
+        p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.maxY), tangent2End: CGPoint(x: r.maxX - radius, y: r.maxY), radius: radius)
+        p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.maxY), tangent2End: CGPoint(x: r.minX, y: r.maxY - radius), radius: radius)
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+        p.addArc(tangent1End: CGPoint(x: r.minX, y: r.minY), tangent2End: CGPoint(x: r.minX + radius, y: r.minY), radius: radius)
         p.closeSubpath()
         return p
     }
 }
 
+private struct FlapShape: Shape {
+    var size: CGFloat
+    var animatableData: CGFloat {
+        get { size }
+        set { size = newValue }
+    }
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.maxX - size, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + size))
+        p.addLine(to: CGPoint(x: r.maxX - size, y: r.minY + size))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// A note as a paper tile with its title and date underneath. A labelled note has a folded corner in the
+/// label colour; the fold grows on hover and the tile shrinks to 94% while pressed.
 struct NoteTile: View {
     let note: Note
+    let height: CGFloat
+    let action: () -> Void
+    @Local private var hover = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .topTrailing) {
-                Text(note.body.isEmpty ? "Empty note" : plainPreview(note.body))
-                    .font(.system(size: 13)).foregroundStyle(Palette.cardText)
-                    .lineLimit(8).padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                FoldCorner().fill(Color.white.opacity(0.5)).frame(width: 26, height: 26)
+        let paper = Palette.paper[note.paper % Palette.paper.count]
+        let labelled = note.label > 0
+        let fold: CGFloat = hover ? 36 : 26
+        Button(action: action) {
+            VStack(spacing: 8) {
+                ZStack(alignment: .topLeading) {
+                    FoldShape(cut: labelled ? fold : 0).fill(paper)
+                    if labelled {
+                        FlapShape(size: fold).fill(Palette.labels[note.label - 1])
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    }
+                    Text(plainPreview(note.body))
+                        .font(.system(size: 13))
+                        .lineSpacing(3)
+                        .foregroundStyle(Palette.cardText)
+                        .multilineTextAlignment(.leading)
+                        .padding(.leading, 12).padding(.top, 12).padding(.bottom, 10)
+                        .padding(.trailing, labelled ? 30 : 12)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .clipped()
+                }
+                .frame(height: height)
+                .shadow(color: .black.opacity(hover ? 0.14 : 0.05), radius: hover ? 10 : 3, y: hover ? 5 : 1)
+                VStack(spacing: 2) {
+                    Text(note.title.isEmpty ? "Untitled" : note.title)
+                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(dateText(note.updatedAt)).font(.system(size: 12)).foregroundStyle(Mac.muted)
+                        if note.favorite {
+                            Glyph(g: .star, size: 13, color: Palette.gold, fill: true)
+                        }
+                    }
+                }
             }
-            .frame(height: 150)
-            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.paper[note.paper % Palette.paper.count]))
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Text(note.title.isEmpty ? "Untitled" : note.title)
-                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-            HStack(spacing: 6) {
-                Text(dateText(note.updatedAt)).font(.system(size: 12)).foregroundStyle(Palette.ink.opacity(0.55))
-                Spacer()
-                if note.label > 0 { Circle().fill(Palette.labels[note.label - 1]).frame(width: 9, height: 9) }
-                if note.favorite { Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Palette.gold) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: hover)
+    }
+}
+
+private struct ColorDots: View {
+    @Binding var selected: Int
+    var size: CGFloat = 20
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Chip(title: "All", on: selected == 0) { selected = 0 }
+            ForEach(0..<Palette.labels.count, id: \.self) { i in
+                Dot(color: Palette.labels[i], size: size, on: selected == i + 1) { selected = selected == i + 1 ? 0 : i + 1 }
             }
+        }
+    }
+
+    struct Chip: View {
+        let title: String
+        let on: Bool
+        let action: () -> Void
+        var body: some View {
+            Button(action: action) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(on ? Palette.blue : Mac.muted)
+                    .padding(.horizontal, 14).frame(height: 32)
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(on ? Palette.blue : Mac.inputBorder, lineWidth: 1.5))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+        }
+    }
+
+    struct Dot: View {
+        let color: Color
+        let size: CGFloat
+        let on: Bool
+        let action: () -> Void
+        @Local private var hover = false
+        var body: some View {
+            Button(action: action) {
+                ZStack {
+                    if on { Circle().stroke(Palette.ink, lineWidth: 2).frame(width: size + 8, height: size + 8) }
+                    Circle().fill(color).frame(width: size, height: size)
+                }
+                .frame(width: size + 10, height: size + 10)
+                .scaleEffect(hover ? 1.12 : 1)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .onHover { hover = $0 }
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: hover)
         }
     }
 }
@@ -221,206 +421,220 @@ struct NoteTile: View {
 struct Library: View {
     @ObservedObject var store: Store
     let section: NavSection
-    let onOpen: (String) -> Void
+    let open: (String) -> Void
     @Local private var colorFilter = 0
     @Local private var query = ""
 
-    private var title: String {
-        switch section {
-        case .all: return "All notes"
-        case .favorites: return "Favorites"
-        case .quick: return "Quick notes"
-        case .locked: return "Locked notes"
-        case .attachments: return "Attachments"
-        case .trash: return "Trash"
-        case .notebook(let id): return store.notebooks.first { $0.id == id }?.name ?? "Notes"
+    private func create() {
+        let n = store.create(notebookId: notebookId(section))
+        open(n.id)
+    }
+
+    private func grid(_ notes: [Note], columns: Int, height: CGFloat) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columns), spacing: 16) {
+            ForEach(notes) { n in NoteTile(note: n, height: height) { open(n.id) } }
         }
     }
 
-    private var visible: [Note] { visibleNotes(store, section, colorFilter: colorFilter, query: query) }
-
-    private func newNote() {
-        var nb: String? = nil
-        if case .notebook(let id) = section { nb = id }
-        onOpen(store.create(notebookId: nb, quick: section == .quick).id)
-    }
-
-    private func grid(_ notes: [Note]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 175), spacing: 18, alignment: .top)], spacing: 20) {
-            ForEach(notes) { n in
-                NoteTile(note: n)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if n.trashedAt == nil { onOpen(n.id) } }
-                    .contextMenu {
-                        if n.trashedAt != nil {
-                            Button("Restore") { store.restore(n.id) }
-                            Button("Delete forever", role: .destructive) { store.deleteForever(n.id) }
-                        } else {
-                            Button(n.favorite ? "Remove from favorites" : "Add to favorites") {
-                                var m = n; m.favorite.toggle(); store.update(m)
-                            }
-                            Button("Move to trash", role: .destructive) { store.trash(n.id) }
-                        }
-                    }
-            }
-        }
-    }
-
-    @ViewBuilder private func block(_ heading: String?, _ notes: [Note]) -> some View {
-        if !notes.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                if let heading { Text(heading).font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink) }
-                grid(notes)
-            }
-        }
+    private func heading(_ t: String) -> some View {
+        Text(t).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink)
     }
 
     var body: some View {
-        let grouped = section == .all && query.isEmpty && colorFilter == 0
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Text(title).font(.system(size: 26, weight: .semibold)).foregroundStyle(Palette.ink)
-                Text("\(visible.count)").font(.system(size: 14)).foregroundStyle(Palette.ink.opacity(0.5))
+        let notes = visibleNotes(store, section, colorFilter: colorFilter, query: query)
+            .sorted { $0.updatedAt > $1.updatedAt }
+        let showTop = section == .all && query.isEmpty
+        let favorites = showTop ? notes.filter { $0.favorite } : []
+        let quick = showTop ? notes.filter { $0.quick && !$0.favorite } : []
+        let rest = notes.filter { n in !(showTop && (n.favorite || n.quick)) }
+        var months: [(String, [Note])] = []
+        for n in rest {
+            let t = monthTitle(n.updatedAt)
+            if let last = months.last, last.0 == t { months[months.count - 1].1.append(n) } else { months.append((t, [n])) }
+        }
+
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(sectionTitle(section, store)).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")")
+                        .font(.system(size: 13)).foregroundStyle(Mac.muted)
+                }
                 Spacer()
                 HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(Palette.ink.opacity(0.5))
+                    Glyph(g: .search, size: 18, color: Mac.muted)
                     TextField("Search notes", text: $query).textFieldStyle(.plain).font(.system(size: 14))
                 }
-                .padding(.horizontal, 14).frame(width: 230, height: 36)
-                .glass(Capsule())
-                if section == .trash {
-                    if !visible.isEmpty {
-                        Button { store.emptyTrash() } label: {
-                            Text("Empty trash").font(.system(size: 14, weight: .semibold)).foregroundStyle(Color(hex: 0xC93A3A))
-                                .padding(.horizontal, 16).frame(height: 36)
-                        }.buttonStyle(.plain).glass(Capsule())
-                    }
-                } else {
-                    Button { newNote() } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "plus").font(.system(size: 12, weight: .semibold))
-                            Text("New note").font(.system(size: 14, weight: .semibold))
-                        }
-                        .foregroundStyle(.white).padding(.horizontal, 16).frame(height: 36)
-                    }
-                    .buttonStyle(.plain).keyboardShortcut("n")
-                    .glass(Capsule(), tint: Palette.blue)
-                }
+                .padding(.horizontal, 10).frame(width: 230, height: 36)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
+                NewNoteButton(action: create)
             }
-            .padding(.top, 22).padding(.trailing, 28)
+            .padding(.top, 34)
+            ColorDots(selected: $colorFilter).padding(.top, 12).padding(.bottom, 8)
 
-            HStack(spacing: 10) {
-                Button { colorFilter = 0 } label: {
-                    Text("All").font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(colorFilter == 0 ? Color.white : Palette.ink)
-                        .padding(.horizontal, 14).frame(height: 28)
-                        .background(Capsule().fill(colorFilter == 0 ? Palette.blue : Palette.ink.opacity(0.08)))
-                }.buttonStyle(.plain)
-                ForEach(0..<Palette.labels.count, id: \.self) { i in
-                    Circle().fill(Palette.labels[i]).frame(width: 22, height: 22)
-                        .overlay(Circle().stroke(Palette.ink, lineWidth: colorFilter == i + 1 ? 2 : 0).padding(-3))
-                        .onTapGesture { colorFilter = colorFilter == i + 1 ? 0 : i + 1 }
-                }
-                Spacer()
-            }
-            .padding(.vertical, 16)
-
-            if visible.isEmpty {
-                Spacer()
-                Text(section == .trash ? "Trash is empty" : (section == .locked || section == .attachments) ? "Nothing here yet" : "No notes here yet. Press \u{2318}N to write one.")
-                    .foregroundStyle(Palette.ink.opacity(0.55)).frame(maxWidth: .infinity)
-                Spacer()
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
-                        if grouped {
-                            block("Favorites", visible.filter { $0.favorite })
-                            block("Quick notes", visible.filter { $0.quick && !$0.favorite })
-                            block("Notes", visible.filter { !$0.quick && !$0.favorite })
-                        } else {
-                            block(nil, visible)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 26) {
+                    if notes.isEmpty {
+                        Text(section == .trash ? "Trash is empty." : "No notes here yet. Press New note to start one.")
+                            .font(.system(size: 14)).foregroundStyle(Mac.muted).padding(.top, 40)
+                    }
+                    if !favorites.isEmpty || !quick.isEmpty {
+                        HStack(alignment: .top, spacing: 28) {
+                            if !favorites.isEmpty {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    heading("Favorites")
+                                    grid(favorites, columns: 3, height: 186)
+                                }
+                            }
+                            if !quick.isEmpty {
+                                VStack(alignment: .leading, spacing: 12) {
+                                    heading("Quick notes")
+                                    grid(quick, columns: 3, height: 186)
+                                }
+                            }
                         }
                     }
-                    .padding(.trailing, 28).padding(.bottom, 28)
+                    ForEach(months, id: \.0) { m in
+                        VStack(alignment: .leading, spacing: 12) {
+                            heading(m.0)
+                            grid(m.1, columns: 6, height: 150)
+                        }
+                    }
                 }
+                .padding(.bottom, 30)
             }
         }
-        .padding(.leading, 8)
+        .padding(.horizontal, 30)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Mac.screen)
     }
 }
 
-// MARK: - Note list beside the editor
+private struct NewNoteButton: View {
+    let action: () -> Void
+    @Local private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Glyph(g: .pen, size: 18, color: .white, active: hover)
+                Text("New note").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+            }
+            .padding(.horizontal, 14).frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.blue))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+    }
+}
+
+// MARK: - New notebook
+
+struct NewNotebookSheet: View {
+    let done: (String?) -> Void
+    @Local private var name = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("New notebook").font(.system(size: 18, weight: .semibold))
+            TextField("Notebook name", text: $name)
+                .textFieldStyle(.plain).font(.system(size: 15))
+                .padding(.horizontal, 12).frame(height: 40)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
+                .onSubmit { create() }
+            HStack(spacing: 10) {
+                Spacer()
+                Button(action: { done(nil) }) {
+                    Text("Cancel").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                        .padding(.horizontal, 16).frame(height: 36)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Mac.selected))
+                }.buttonStyle(PressStyle())
+                Button(action: create) {
+                    Text("Create").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 16).frame(height: 36)
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.blue))
+                }.buttonStyle(PressStyle())
+            }
+        }
+        .foregroundStyle(Palette.ink)
+        .padding(22).frame(width: 360)
+        .background(Mac.screen)
+        .environment(\.colorScheme, .light)
+    }
+
+    private func create() {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        done(t.isEmpty ? nil : t)
+    }
+}
+
+// MARK: - Note list (272 pt)
 
 struct NoteListColumn: View {
     @ObservedObject var store: Store
     let section: NavSection
     @Binding var openId: String?
 
-    private var title: String {
-        switch section {
-        case .all: return "All notes"
-        case .favorites: return "Favorites"
-        case .quick: return "Quick notes"
-        case .locked: return "Locked notes"
-        case .attachments: return "Attachments"
-        case .trash: return "Trash"
-        case .notebook(let id): return store.notebooks.first { $0.id == id }?.name ?? "Notes"
-        }
-    }
-
     var body: some View {
-        let notes = visibleNotes(store, section, colorFilter: 0, query: "")
-        VStack(alignment: .leading, spacing: 4) {
+        let notes = visibleNotes(store, section, colorFilter: 0, query: "").sorted { $0.updatedAt > $1.updatedAt }
+        VStack(spacing: 0) {
             HStack {
-                Text(title).font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ink)
+                Text(sectionTitle(section, store)).font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer()
-                Button {
-                    var nb: String? = nil
-                    if case .notebook(let id) = section { nb = id }
-                    openId = store.create(notebookId: nb, quick: section == .quick).id
-                } label: {
-                    Image(systemName: "square.and.pencil").font(.system(size: 14))
-                        .foregroundStyle(Palette.ink).frame(width: 32, height: 32)
+                IconButton(g: .pen, help: "New note") {
+                    openId = store.create(notebookId: notebookId(section)).id
                 }
-                .buttonStyle(.plain).glass(Circle())
             }
-            .padding(.horizontal, 6).padding(.bottom, 8)
+            .padding(.leading, 16).padding(.trailing, 8).padding(.top, 30).padding(.bottom, 6)
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(notes) { n in
-                        let selected = openId == n.id
-                        Button { openId = n.id } label: {
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 6) {
-                                    Text(n.title.isEmpty ? "Untitled" : n.title)
-                                        .font(.system(size: 14, weight: .semibold)).lineLimit(1)
-                                    Spacer(minLength: 0)
-                                    if n.label > 0 { Circle().fill(Palette.labels[n.label - 1]).frame(width: 8, height: 8) }
-                                    if n.favorite { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Palette.gold) }
-                                }
-                                Text("\(dateText(n.updatedAt))   \(plainPreview(n.body).replacingOccurrences(of: "\n", with: " "))")
-                                    .font(.system(size: 12)).foregroundStyle(Palette.ink.opacity(0.6)).lineLimit(1)
-                            }
-                            .foregroundStyle(Palette.ink)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 12).padding(.vertical, 9)
-                            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(selected ? Palette.blue.opacity(0.16) : Color.clear))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    ForEach(notes) { n in ListRow(note: n, selected: n.id == openId) { openId = n.id } }
                 }
+                .padding(.horizontal, 8).padding(.bottom, 12)
             }
         }
-        .padding(.vertical, 18).padding(.horizontal, 8)
         .frame(width: 272)
         .frame(maxHeight: .infinity, alignment: .top)
+        .background(Mac.screen)
+        .overlay(alignment: .trailing) { Rectangle().fill(Mac.border).frame(width: 1) }
+    }
+
+    private struct ListRow: View {
+        let note: Note
+        let selected: Bool
+        let action: () -> Void
+        @Local private var hover = false
+
+        var body: some View {
+            Button(action: action) {
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(note.title.isEmpty ? "Untitled" : note.title)
+                            .font(.system(size: 14, weight: .semibold)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if note.favorite { Glyph(g: .star, size: 13, color: Palette.gold, fill: true) }
+                        if note.label > 0 { Circle().fill(Palette.labels[note.label - 1]).frame(width: 9, height: 9) }
+                    }
+                    Text("\(dateText(note.updatedAt))   \(plainPreview(note.body).replacingOccurrences(of: "\n", with: " "))")
+                        .font(.system(size: 12)).foregroundStyle(Mac.muted).lineLimit(1)
+                }
+                .foregroundStyle(Palette.ink)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(selected ? Mac.selected : (hover ? Color.black.opacity(0.04) : Color.clear)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle())
+            .onHover { hover = $0 }
+        }
     }
 }
 
-// MARK: - Editor
+// MARK: - Editor: paper plus inspector (248 pt)
 
 struct EditorView: View {
     @ObservedObject var store: Store
@@ -464,84 +678,57 @@ struct EditorView: View {
         if blank { store.deleteForever(id) } else { save() }
     }
 
-    private func tool(_ label: String, bold: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label).font(.system(size: 12, weight: bold ? .bold : .medium))
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 10).frame(height: 26)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    private func exportMarkdown() {
+        let panel = NSSavePanel()
+        let base = title.isEmpty ? "Untitled" : title
+        panel.nameFieldStringValue = base + ".md"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        try? bodyText.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    private func iconButton(_ name: String, tint: Color = Palette.ink, action: @escaping () -> Void) -> some View {
+    private func textTool(_ label: String, bold: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: name).font(.system(size: 13)).foregroundStyle(tint)
-                .frame(width: 30, height: 30).contentShape(Rectangle())
+            Text(label).font(.system(size: 17, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.ink)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressStyle())
     }
 
     var body: some View {
         let n = note
         let paper = Palette.paper[(n?.paper ?? 0) % Palette.paper.count]
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                iconButton("chevron.left") { onClose() }
-                    .glass(Circle())
-                    .keyboardShortcut(.escape, modifiers: [])
-                Spacer()
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    tool("H") { actions.prefix("# ") }
-                    tool("B", bold: true) { actions.wrap("**") }
-                    tool("I") { actions.wrap("*") }
-                    tool("List") { actions.prefix("- ") }
-                    tool("Checklist") { actions.prefix("- [ ] ") }
-                    tool("Quote") { actions.prefix("> ") }
-                    tool("Code") { actions.wrap("`") }
+                    IconButton(g: .check, help: "Checklist") { actions.prefix("- [ ] ") }
+                    IconButton(g: .list, help: "List") { actions.prefix("- ") }
+                    textTool("H") { actions.prefix("# ") }
+                    textTool("B", bold: true) { actions.wrap("**") }
+                    Spacer()
+                    IconButton(g: .undo, help: "Undo") { actions.undo() }
+                    IconButton(g: .redo, help: "Redo") { actions.redo() }
                 }
-                .padding(.horizontal, 6).frame(height: 36)
-                .glass(Capsule())
-                Spacer()
-                HStack(spacing: 2) {
-                    Menu {
-                        Button("No label") { edit { $0.label = 0 } }
-                        ForEach(0..<Palette.labels.count, id: \.self) { i in
-                            Button(["Red", "Orange", "Yellow", "Green", "Blue", "Purple"][i]) { edit { $0.label = i + 1 } }
-                        }
-                    } label: {
-                        Circle().fill((n?.label ?? 0) > 0 ? Palette.labels[(n?.label ?? 1) - 1] : Palette.ink.opacity(0.2))
-                            .frame(width: 14, height: 14).frame(width: 30, height: 30)
-                    }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    Menu {
-                        Button("No notebook") { edit { $0.notebookId = nil } }
-                        ForEach(store.notebooks) { nb in Button(nb.name) { edit { $0.notebookId = nb.id } } }
-                    } label: {
-                        Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(Palette.ink).frame(width: 30, height: 30)
-                    }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    iconButton((n?.favorite ?? false) ? "star.fill" : "star", tint: (n?.favorite ?? false) ? Palette.gold : Palette.ink) {
-                        edit { $0.favorite.toggle() }
-                    }
-                    iconButton("trash") { pending?.cancel(); save(); store.trash(id); onClose() }
-                }
-                .padding(.horizontal, 6).frame(height: 36)
-                .glass(Capsule())
+                .padding(.horizontal, 22).padding(.top, 26)
+                TextField("Title", text: $title)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 32, weight: .bold))
+                    .foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 44).padding(.top, 14)
+                MarkdownEditor(text: $bodyText, actions: actions)
+                    .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
-            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(paper)
+            .overlay(alignment: .topTrailing) {
+                if let l = n?.label, l > 0 {
+                    FlapShape(size: 44).fill(Palette.labels[l - 1])
+                        .frame(width: 44, height: 44)
+                }
+            }
 
-            TextField("Title", text: $title)
-                .textFieldStyle(.plain)
-                .font(.system(size: 30, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-                .padding(.horizontal, 34).padding(.top, 8)
-            MarkdownEditor(text: $bodyText, actions: actions)
-                .padding(.horizontal, 34).padding(.top, 8).padding(.bottom, 18)
+            inspector(n)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(paper))
-        .padding(12)
         .environment(\.colorScheme, .light)
         .onAppear {
             if !loaded, let nn = note { title = nn.title; bodyText = nn.body; loaded = true }
@@ -549,54 +736,77 @@ struct EditorView: View {
         .onDisappear { flush() }
         .onChange(of: title) { schedule() }
         .onChange(of: bodyText) { schedule() }
-    }
-}
-
-
-// MARK: - Sync sheet
-
-struct SyncSheet: View {
-    @ObservedObject private var sync = SyncEngine.shared
-    let close: () -> Void
-
-    private func pill(_ title: String, filled: Bool, danger: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(filled ? Color.white : (danger ? Color(hex: 0xC93A3A) : Palette.ink))
-                .padding(.horizontal, 18).frame(height: 36)
-        }
-        .buttonStyle(.plain)
-        .glass(Capsule(), tint: filled ? Palette.blue : nil)
+        .background(Button("") { onClose() }.keyboardShortcut(.escape, modifiers: []).opacity(0))
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Google Drive sync").font(.system(size: 20, weight: .semibold))
-            if !sync.signedIn {
-                Text("Sign in to keep your notes in step with your phone. They are saved as Markdown files in a folder named Notes in your Drive.")
-                    .font(.system(size: 14)).foregroundStyle(Palette.ink.opacity(0.7)).fixedSize(horizontal: false, vertical: true)
-                if sync.configMissing {
-                    Text("One-time setup: put your Google client details in a file named google-client.json in the Notes folder, then try again.")
-                        .font(.system(size: 13)).foregroundStyle(Color(hex: 0xC93A3A)).fixedSize(horizontal: false, vertical: true)
-                    pill("Open that folder", filled: false) {
-                        try? FileManager.default.createDirectory(at: GoogleConfig.folder, withIntermediateDirectories: true)
-                        NSWorkspace.shared.open(GoogleConfig.folder)
-                    }
-                }
-                Text(sync.status).font(.system(size: 12)).foregroundStyle(Palette.ink.opacity(0.5))
-                pill("Continue with Google", filled: true) { sync.signIn() }
-            } else {
-                Text(sync.email ?? "Signed in").font(.system(size: 15, weight: .medium))
-                Text(sync.syncing ? "Syncing\u{2026}" : sync.status).font(.system(size: 13)).foregroundStyle(Palette.ink.opacity(0.6))
-                HStack(spacing: 10) {
-                    pill("Sync now", filled: true) { sync.syncNow() }
-                    pill("Sign out", filled: false, danger: true) { sync.signOut(); close() }
+    private func caption(_ t: String) -> some View {
+        Text(t).font(.system(size: 12, weight: .semibold)).foregroundStyle(Mac.muted)
+    }
+
+    private func inspector(_ n: Note?) -> some View {
+        let fav = n?.favorite ?? false
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 4) {
+                IconButton(g: .star, tint: fav ? Palette.gold : Palette.ink, fill: fav, help: "Favorite") { edit { $0.favorite.toggle() } }
+                IconButton(g: .up, help: "Export as .md", action: exportMarkdown)
+                IconButton(g: .trash, help: "Move to Trash") {
+                    pending?.cancel(); save(); store.trash(id); onClose()
                 }
             }
-            HStack { Spacer(); pill("Done", filled: false, action: close) }
+            VStack(alignment: .leading, spacing: 8) {
+                caption("Color label")
+                HStack(spacing: 8) {
+                    ForEach(0..<Palette.labels.count, id: \.self) { i in
+                        Button(action: { edit { $0.label = $0.label == i + 1 ? 0 : i + 1 } }) {
+                            ZStack {
+                                if n?.label == i + 1 { Circle().stroke(Palette.ink, lineWidth: 2).frame(width: 32, height: 32) }
+                                Circle().fill(Palette.labels[i]).frame(width: 26, height: 26)
+                            }
+                            .frame(width: 30, height: 32).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressStyle())
+                        .help(labelNames[i])
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                caption("Paper")
+                LazyVGrid(columns: [GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8)], alignment: .leading, spacing: 8) {
+                    ForEach(0..<Palette.paper.count, id: \.self) { i in
+                        Button(action: { edit { $0.paper = i } }) {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.paper[i])
+                                .frame(width: 44, height: 26)
+                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .stroke(n?.paper == i ? Palette.blue : Mac.inputBorder, lineWidth: n?.paper == i ? 2 : 1))
+                        }
+                        .buttonStyle(PressStyle())
+                    }
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                caption("Notebook")
+                Menu {
+                    Button("No notebook") { edit { $0.notebookId = nil } }
+                    ForEach(store.notebooks) { nb in Button(nb.name) { edit { $0.notebookId = nb.id } } }
+                } label: {
+                    HStack(spacing: 10) {
+                        Glyph(g: .book, size: 18, color: Palette.ink)
+                        Text(store.notebooks.first { $0.id == n?.notebookId }?.name ?? "No notebook")
+                            .font(.system(size: 14)).foregroundStyle(Palette.ink)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10).frame(height: 36)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            }
+            Spacer()
         }
-        .foregroundStyle(Palette.ink)
-        .padding(24).frame(width: 420)
-        .environment(\.colorScheme, .light)
+        .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 16)
+        .frame(width: 248)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Mac.screen)
+        .overlay(alignment: .leading) { Rectangle().fill(Mac.border).frame(width: 1) }
     }
 }

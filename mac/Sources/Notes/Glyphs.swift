@@ -1,0 +1,176 @@
+import SwiftUI
+
+/// The design's outline icons on a 24 x 24 grid (absolute move, line, curve and close commands).
+enum G: String {
+    case menu
+    case search
+    case pen
+    case back
+    case clip
+    case more
+    case close
+    case check
+    case list
+    case image
+    case undo
+    case redo
+    case star
+    case lock
+    case trash
+    case book
+    case bolt
+    case note
+    case sync
+    case gear
+    case up
+    case down
+    case clock
+    case plus
+
+    var d: String {
+        switch self {
+        case .menu: return "M 4 6 L 20 6 M 4 12 L 20 12 M 4 18 L 20 18"
+        case .search: return "M 18 11 C 18 14.866 14.866 18 11 18 C 7.134 18 4 14.866 4 11 C 4 7.134 7.134 4 11 4 C 14.866 4 18 7.134 18 11 Z  M 16 16 L 21 21"
+        case .pen: return "M 4 20 L 5 15.5 L 16.5 4 C 17.328 3.172 18.672 3.172 19.5 4 C 20.328 4.828 20.328 6.172 19.5 7 L 8 18.5 Z "
+        case .back: return "M 15 5 L 8 12 L 15 19"
+        case .clip: return "M 20 11.5 L 12 19.5 C 10.009 20.993 7.224 20.795 5.464 19.036 C 3.705 17.276 3.507 14.491 5 12.5 L 13.5 4 C 14.846 2.804 16.89 2.864 18.163 4.137 C 19.436 5.41 19.496 7.454 18.3 8.8 L 10 17 C 9.327 17.598 8.305 17.568 7.669 16.931 C 7.032 16.295 7.002 15.273 7.6 14.6 L 15 7.2"
+        case .more: return "M 12 5 L 12 5.01 M 12 12 L 12 12.01 M 12 19 L 12 19.01"
+        case .close: return "M 6 6 L 18 18 M 18 6 L 6 18"
+        case .check: return "M 8 4 L 16 4 C 18.209 4 20 5.791 20 8 L 20 16 C 20 18.209 18.209 20 16 20 L 8 20 C 5.791 20 4 18.209 4 16 L 4 8 C 4 5.791 5.791 4 8 4 Z  M 8 12.2 L 11 15.2 L 16 9.2"
+        case .list: return "M 9 6 L 20 6 M 9 12 L 20 12 M 9 18 L 20 18 M 4.5 6 L 4.5 6.01 M 4.5 12 L 4.5 12.01 M 4.5 18 L 4.5 18.01"
+        case .image: return "M 6 4.5 L 18 4.5 C 19.381 4.5 20.5 5.619 20.5 7 L 20.5 17 C 20.5 18.381 19.381 19.5 18 19.5 L 6 19.5 C 4.619 19.5 3.5 18.381 3.5 17 L 3.5 7 C 3.5 5.619 4.619 4.5 6 4.5 Z  M 10.7 10 C 10.7 10.939 9.939 11.7 9 11.7 C 8.061 11.7 7.3 10.939 7.3 10 C 7.3 9.061 8.061 8.3 9 8.3 C 9.939 8.3 10.7 9.061 10.7 10 Z  M 4 17 L 9 13 L 12.5 16 L 15.5 13.5 L 20.5 17.5"
+        case .undo: return "M 8 5 L 4 9 L 8 13 M 4 9 L 14 9 C 17.314 9 20 11.686 20 15 C 20 18.314 17.314 21 14 21 L 11 21"
+        case .redo: return "M 16 5 L 20 9 L 16 13 M 20 9 L 10 9 C 6.686 9 4 11.686 4 15 C 4 18.314 6.686 21 10 21 L 13 21"
+        case .star: return "M 12 3.5 L 14.6 8.9 L 20.5 9.7 L 16.2 13.8 L 17.2 19.7 L 12 16.9 L 6.8 19.7 L 7.8 13.8 L 3.5 9.7 L 9.4 8.9 Z "
+        case .lock: return "M 7.5 10.5 L 16.5 10.5 C 17.881 10.5 19 11.619 19 13 L 19 18 C 19 19.381 17.881 20.5 16.5 20.5 L 7.5 20.5 C 6.119 20.5 5 19.381 5 18 L 5 13 C 5 11.619 6.119 10.5 7.5 10.5 Z  M 12 14.5 L 12 16.5"
+        case .trash: return "M 6 7 L 7 20 L 17 20 L 18 7 M 10 11 L 10 16 M 14 11 L 14 16"
+        case .book: return "M 3 7.5 C 3 6.395 3.895 5.5 5 5.5 L 9 5.5 L 11 8 L 19 8 C 20.105 8 21 8.895 21 10 L 21 17 C 21 18.105 20.105 19 19 19 L 5 19 C 3.895 19 3 18.105 3 17 Z "
+        case .bolt: return "M 13 3 L 5 13.5 L 11 13.5 L 10 21 L 18.5 10 L 12.5 10 Z "
+        case .note: return "M 7.5 3.5 L 16.5 3.5 C 17.881 3.5 19 4.619 19 6 L 19 18 C 19 19.381 17.881 20.5 16.5 20.5 L 7.5 20.5 C 6.119 20.5 5 19.381 5 18 L 5 6 C 5 4.619 6.119 3.5 7.5 3.5 Z  M 9 8.5 L 15 8.5 M 9 12 L 15 12 M 9 15.5 L 12 15.5"
+        case .sync: return "M 20 11 C 19.561 7.728 17.157 5.061 13.948 4.287 C 10.739 3.512 7.383 4.788 5.5 7.5 L 4 9 M 4 4 L 4 9 L 9 9 M 4 13 C 4.439 16.272 6.843 18.939 10.052 19.713 C 13.261 20.488 16.617 19.212 18.5 16.5 L 20 15 M 20 20 L 20 15 L 15 15"
+        case .gear: return "M 15.2 12 C 15.2 13.767 13.767 15.2 12 15.2 C 10.233 15.2 8.8 13.767 8.8 12 C 8.8 10.233 10.233 8.8 12 8.8 C 13.767 8.8 15.2 10.233 15.2 12 Z  M 12 3 L 12 6 M 12 18 L 12 21 M 3 12 L 6 12 M 18 12 L 21 12 M 5.6 5.6 L 7.8 7.8 M 16.2 16.2 L 18.4 18.4 M 5.6 18.4 L 7.8 16.2 M 16.2 7.8 L 18.4 5.6"
+        case .up: return "M 12 16 L 12 4.5 M 7.5 9 L 12 4.5 L 16.5 9 M 5 20 L 19 20"
+        case .down: return "M 12 4 L 12 15 M 7.5 11 L 12 15.5 L 16.5 11 M 5 20 L 19 20"
+        case .plus: return "M 12 5 L 12 19 M 5 12 L 19 12"
+        case .clock: return "M 20.5 12 C 20.5 16.694 16.694 20.5 12 20.5 C 7.306 20.5 3.5 16.694 3.5 12 C 3.5 7.306 7.306 3.5 12 3.5 C 16.694 3.5 20.5 7.306 20.5 12 Z  M 12 7 L 12 12.5 L 15.5 14.5"
+        }
+    }
+
+    /// A piece that moves on its own: the trash lid or the lock shackle.
+    var part: String? {
+        switch self {
+        case .lock: return "M 8 10.5 L 8 8 C 8 5.791 9.791 4 12 4 C 14.209 4 16 5.791 16 8 L 16 10.5"
+        case .trash: return "M 4 7 L 20 7 M 9 7 L 9 4.5 L 15 4.5 L 15 7"
+        default: return nil
+        }
+    }
+}
+
+struct GlyphShape: Shape {
+    let d: String
+
+    func path(in rect: CGRect) -> Path {
+        let k = rect.width / 24
+        var p = Path()
+        let t = d.split(separator: " ").map(String.init)
+        var i = 0
+        func pt() -> CGPoint {
+            let x = Double(t[i]) ?? 0, y = Double(t[i + 1]) ?? 0
+            i += 2
+            return CGPoint(x: rect.minX + CGFloat(x) * k, y: rect.minY + CGFloat(y) * k)
+        }
+        while i < t.count {
+            let c = t[i]; i += 1
+            switch c {
+            case "M": p.move(to: pt())
+            case "L": p.addLine(to: pt())
+            case "C": let a = pt(), b = pt(), e = pt(); p.addCurve(to: e, control1: a, control2: b)
+            case "Z": p.closeSubpath()
+            default: break
+            }
+        }
+        return p
+    }
+}
+
+/// One of the design's icons. `active` plays the hover and press animation: the pen tilts, the back arrow
+/// slides, the paperclip rocks, the trash lid lifts and the lock shackle rises.
+struct Glyph: View {
+    let g: G
+    var size: CGFloat = 24
+    var color: Color = Palette.ink
+    var active = false
+    var fill = false
+
+    private var rotation: Double {
+        guard active else { return 0 }
+        switch g {
+        case .pen: return -12
+        case .clip: return 10
+        case .gear: return 60
+        default: return 0
+        }
+    }
+
+    private var shift: CGSize {
+        guard active else { return .zero }
+        let k = size / 24
+        switch g {
+        case .back: return CGSize(width: -3 * k, height: 0)
+        case .up: return CGSize(width: 0, height: -2 * k)
+        case .down: return CGSize(width: 0, height: 2 * k)
+        default: return .zero
+        }
+    }
+
+    var body: some View {
+        let k = size / 24
+        let style = StrokeStyle(lineWidth: (g == .more ? 3 : 1.8) * k, lineCap: .round, lineJoin: .round)
+        ZStack {
+            if fill { GlyphShape(d: g.d).fill(color) }
+            GlyphShape(d: g.d).stroke(color, style: style)
+            if let part = g.part {
+                GlyphShape(d: part).stroke(color, style: style)
+                    .rotationEffect(.degrees(g == .trash && active ? -14 : 0), anchor: UnitPoint(x: 4.0 / 24, y: 7.0 / 24))
+                    .offset(y: active ? (g == .trash ? -1 : -1.5) * k : 0)
+            }
+        }
+        .frame(width: size, height: size)
+        .rotationEffect(.degrees(rotation))
+        .offset(shift)
+        .animation(.spring(response: 0.3, dampingFraction: 0.5), value: active)
+    }
+}
+
+/// Everything shrinks to 94% while it is pressed, like the design.
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .animation(.easeOut(duration: 0.18), value: configuration.isPressed)
+    }
+}
+
+/// A 44 pt icon button with the design's hover and press animation.
+struct IconButton: View {
+    let g: G
+    var tint: Color = Palette.ink
+    var size: CGFloat = 21
+    var selected: Color? = nil
+    var fill = false
+    var help = ""
+    let action: () -> Void
+    @Local var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Glyph(g: g, size: size, color: tint, active: hover, fill: fill)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ?? (hover ? Color.black.opacity(0.05) : Color.clear)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+        .help(help)
+    }
+}
