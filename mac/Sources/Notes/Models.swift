@@ -20,6 +20,7 @@ struct Notebook: Identifiable, Equatable {
     var id: String
     var name: String
     var locked: Bool = false
+    var color: Int = -1
 }
 
 extension Color {

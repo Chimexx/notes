@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 /// Writes notes as .md files. A note with pictures or PDFs gets a "<name> files" folder next to it holding them,
 /// and the .md links to each one. Links already in the text stay as they are.
@@ -62,7 +63,8 @@ func folderColor(_ nb: Notebook) -> Color {
     var h: Int32 = 0
     for u in nb.id.utf16 { h = h &* 31 &+ Int32(u) }
     let colors: [UInt32] = [0x8BC34A, 0x4DD0E1, 0xFFC107, 0xFF8A65, 0xBA68C8, 0x64B5F6]
-    return Color(hex: colors[Int(h & 0x7fffffff) % colors.count])
+    let i = nb.color >= 0 ? nb.color : Int(h & 0x7fffffff)
+    return Color(hex: colors[i % colors.count])
 }
 
 private struct FolderFront: Shape {
@@ -81,49 +83,63 @@ private struct FolderFront: Shape {
 }
 
 /// A notebook drawn as a folder: coloured back, papers sticking out, and a blue frosted front with the count and name.
+/// Drag a note onto it to file the note; drag another folder onto it to merge that folder into this one.
 struct FolderCard: View {
     let nb: Notebook
     let count: Int
+    var onDropText: (String) -> Void = { _ in }
     let action: () -> Void
     @Local private var hover = false
+    @Local private var targeted = false
 
     var body: some View {
         let tint = folderColor(nb)
-        let lift: CGFloat = hover ? 6 : 0
+        let lift: CGFloat = (hover || targeted) ? 5 : 0
         Button(action: action) {
             ZStack(alignment: .bottomLeading) {
                 ZStack {
                     Rectangle().fill(tint)
                     LinearGradient(colors: [Color.white.opacity(0.2), .clear], startPoint: .top, endPoint: .center)
                     GeometryReader { g in
-                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.8))
+                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.8))
                             .frame(width: g.size.width * 0.5, height: g.size.height * 0.5)
-                            .offset(x: g.size.width * 0.34, y: g.size.height * 0.12 - lift)
-                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white)
+                            .offset(x: g.size.width * 0.34, y: g.size.height * 0.10 - lift)
+                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white)
                             .frame(width: g.size.width * 0.5, height: g.size.height * 0.5)
-                            .offset(x: g.size.width * 0.2, y: g.size.height * 0.17 - lift * 1.4)
+                            .offset(x: g.size.width * 0.2, y: g.size.height * 0.15 - lift * 1.4)
                     }
                     FolderFront()
                         .fill(LinearGradient(colors: [Color(hex: 0x2E7FE3).opacity(0.72), Color(hex: 0x183E78).opacity(0.88)], startPoint: .top, endPoint: .bottom))
                     FolderFront().stroke(Color.white.opacity(0.13), lineWidth: 1)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(count)").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.white.opacity(0.8))
-                    Text(nb.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(count)").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.8))
+                    Text(nb.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                 }
-                .padding(.leading, 12).padding(.trailing, 10).padding(.bottom, 10)
+                .padding(.leading, 10).padding(.trailing, 8).padding(.bottom, 8)
                 if nb.locked {
-                    Glyph(g: .lock, size: 15, color: Color.white.opacity(0.9))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(10)
+                    Glyph(g: .lock, size: 14, color: Color.white.opacity(0.9))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(8)
                 }
             }
-            .frame(width: 128, height: 100)
-            .shadow(color: Color.black.opacity(hover ? 0.22 : 0.12), radius: hover ? 10 : 5, y: 3)
+            .frame(width: 112, height: 84)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white, lineWidth: targeted ? 2 : 0))
+            .scaleEffect(targeted ? 1.06 : 1)
+            .shadow(color: Color.black.opacity(hover ? 0.22 : 0.12), radius: hover ? 8 : 4, y: 2)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
-        .animation(.easeOut(duration: 0.2), value: hover)
+        .animation(.easeOut(duration: 0.18), value: hover)
+        .animation(.easeOut(duration: 0.16), value: targeted)
+        .onDrag { NSItemProvider(object: "folder:\(nb.id)" as NSString) }
+        .onDrop(of: [.plainText], isTargeted: $targeted) { providers in
+            guard let p = providers.first else { return false }
+            _ = p.loadObject(ofClass: NSString.self) { s, _ in
+                if let s = s as? String { DispatchQueue.main.async { onDropText(s) } }
+            }
+            return true
+        }
     }
 }

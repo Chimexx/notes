@@ -278,13 +278,6 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 7) {
         db.execSQL("DELETE FROM versions WHERE at < ?", arrayOf(System.currentTimeMillis() - 30L * 24 * 3600 * 1000))
     }
 
-    /** Moves every note of [from] into [to], then removes [from]. */
-    fun mergeNotebook(from: String, to: String) {
-        if (from == to) return
-        notes.filter { it.notebookId == from }.forEach { update(it.copy(notebookId = to)) }
-        deleteNotebook(from)
-    }
-
     fun deleteNotebook(id: String) {
         val db = writableDatabase
         db.execSQL("UPDATE notes SET notebook_id = NULL, dirty = 1 WHERE notebook_id = ?", arrayOf(id))
@@ -398,6 +391,13 @@ object Store {
         val nb = notebooks.firstOrNull { it.id == id } ?: return
         db?.saveNotebook(nb.copy(locked = locked))
         changed()
+    }
+
+    /** Moves every note of [from] into [to], then removes [from]. */
+    fun mergeNotebook(from: String, to: String) {
+        if (from == to) return
+        notes.filter { it.notebookId == from }.forEach { update(it.copy(notebookId = to)) }
+        deleteNotebook(from)
     }
 
     fun deleteNotebook(id: String) {

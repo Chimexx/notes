@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 /// The quick note window. It opens over any app with Control+Option+N, and the note stands alone in Quick notes.
 enum QuickCapture {

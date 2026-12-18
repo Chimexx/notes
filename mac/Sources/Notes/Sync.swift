@@ -374,7 +374,7 @@ final class SyncEngine: ObservableObject {
                 for o in arr {
                     if let id = o["id"] as? String, let name = o["name"] as? String {
                         let upd = (o["updated"] as? NSNumber)?.int64Value ?? 0
-                        remoteRows[id] = Database.NbRow(id: id, name: name, updated: upd, deleted: (o["deleted"] as? Bool) ?? false, locked: (o["locked"] as? Bool) ?? false)
+                        remoteRows[id] = Database.NbRow(id: id, name: name, updated: upd, deleted: (o["deleted"] as? Bool) ?? false, locked: (o["locked"] as? Bool) ?? false, color: (o["color"] as? NSNumber)?.intValue ?? -1)
                     }
                 }
             }
@@ -384,7 +384,7 @@ final class SyncEngine: ObservableObject {
         for (id, r) in merged where local[id] != r { db.saveNotebookRow(r) }
         if merged != remoteRows {
             let arr: [[String: Any]] = merged.values.sorted { $0.id < $1.id }.map {
-                ["id": $0.id, "name": $0.name, "updated": $0.updated, "deleted": $0.deleted, "locked": $0.locked]
+                ["id": $0.id, "name": $0.name, "updated": $0.updated, "deleted": $0.deleted, "locked": $0.locked, "color": $0.color]
             }
             let text = String(decoding: try JSONSerialization.data(withJSONObject: arr), as: UTF8.self)
             if let file { _ = try await api.update(id: file.id, name: file.name, content: text, mime: "application/json") }

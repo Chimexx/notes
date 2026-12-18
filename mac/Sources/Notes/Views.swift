@@ -94,13 +94,13 @@ struct ContentView: View {
         HStack(spacing: 0) {
             if editing {
                 Rail(section: $section, openId: $openId, showSync: $showSync, showSettings: $showSettings)
-                NoteListColumn(store: store, section: section, openId: $openId, open: { openNote($0) }, pickNotebook: { section = .notebook($0) })
+                NoteListColumn(store: store, section: section, openId: $openId, open: { openNote($0) })
                 EditorView(store: store, id: openId ?? "") { openId = nil }
                     .id(openId ?? "")
             } else {
                 Sidebar(store: store, section: $section, openId: $openId,
                         showSync: $showSync, showNewNotebook: $showNewNotebook, showSettings: $showSettings)
-                Library(store: store, section: section) { openNote($0) }
+                Library(store: store, section: section, open: { openNote($0) }, pickNotebook: { section = .notebook($0) })
             }
         }
         .background(AppBackground())
@@ -383,15 +383,18 @@ struct NoteTile: View {
     var selecting = false
     var isSelected = false
     var locked = false
+    var onLong: () -> Void = {}
+    var dragText = ""
     let action: () -> Void
     @Local private var hover = false
     @Local private var shown = false
+    @Local private var justHeld = false
 
     var body: some View {
         let paper = locked ? dyn(0xD9DEE7, 0x272D37) : Palette.paper[note.paper % Palette.paper.count]
         let labelled = note.label > 0
         let fold: CGFloat = hover ? 36 : 26
-        Button(action: action) {
+        Button(action: { if justHeld { justHeld = false } else { action() } }) {
             VStack(spacing: 8) {
                 ZStack(alignment: .topLeading) {
                     FoldShape(cut: fold).fill(paper)
@@ -436,6 +439,8 @@ struct NoteTile: View {
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in justHeld = true; onLong() })
+        .onDrag { NSItemProvider(object: (dragText.isEmpty ? "note:\(note.id)" : dragText) as NSString) }
         .animation(.easeOut(duration: 0.22), value: hover)
         .opacity(shown ? 1 : 0.5)
         .scaleEffect(shown ? 1 : 0.97)
@@ -508,9 +513,24 @@ struct Library: View {
     @Local private var selected: Set<String> = []
     @Local private var confirmForever = false
     @Local private var confirmTrashSel = false
+    @Local private var mergeFrom: String? = nil
+    @Local private var mergeTo: String? = nil
     @Local private var showDetails = false
 
     private func endSelect() { selecting = false; selected = [] }
+
+    /// A note dropped on a folder is filed there. A folder dropped on a folder asks to merge. A folder never goes into a note.
+    private func dropOnFolder(_ text: String, _ target: String) {
+        if text.hasPrefix("note:") {
+            for id in text.dropFirst(5).split(separator: ",") {
+                if var n = store.note(String(id)) { n.notebookId = target; store.update(n) }
+            }
+            endSelect()
+        } else if text.hasPrefix("folder:") {
+            let from = String(text.dropFirst(7))
+            if from != target { mergeFrom = from; mergeTo = target }
+        }
+    }
 
     private func move(to nb: String?) {
         for id in selected {
@@ -528,7 +548,9 @@ struct Library: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columns), spacing: 16) {
             ForEach(Array(notes.enumerated()), id: \.element.id) { i, n in
                 NoteTile(note: n, height: height, delay: Double(min(i, 24)) * 0.025,
-                         selecting: selecting, isSelected: selected.contains(n.id), locked: store.isLocked(n)) {
+                         selecting: selecting, isSelected: selected.contains(n.id), locked: store.isLocked(n),
+                         onLong: { selecting = true; selected.insert(n.id) },
+                         dragText: "note:" + (selected.contains(n.id) ? selected.sorted().joined(separator: ",") : n.id)) {
                     if selecting {
                         if selected.contains(n.id) { selected.remove(n.id) } else { selected.insert(n.id) }
                     } else {
@@ -584,7 +606,7 @@ struct Library: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 14) {
                                 ForEach(store.notebooks) { nb in
-                                    FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count) { pickNotebook(nb.id) }
+                                    FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) }) { pickNotebook(nb.id) }
                                 }
                             }
                             .padding(.vertical, 6).padding(.horizontal, 2)
@@ -632,6 +654,13 @@ struct Library: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("You can bring \(selected.count == 1 ? "it" : "them") back from Trash.")
+        }
+        .alert("Merge \(store.notebooks.first { $0.id == mergeFrom }?.name ?? "") into \(store.notebooks.first { $0.id == mergeTo }?.name ?? "")?",
+               isPresented: Binding(get: { mergeFrom != nil }, set: { if !$0 { mergeFrom = nil; mergeTo = nil } })) {
+            Button("Merge") { if let f = mergeFrom, let t = mergeTo { store.mergeNotebook(f, into: t) }; mergeFrom = nil; mergeTo = nil }
+            Button("Cancel", role: .cancel) { mergeFrom = nil; mergeTo = nil }
+        } message: {
+            Text("Every note in it moves to the other notebook, and it is deleted.")
         }
         .alert("Details", isPresented: $showDetails) {
             Button("Done", role: .cancel) {}
@@ -750,11 +779,11 @@ private struct SlimLabel: View {
     let title: String
     let tint: Color
     var body: some View {
-        VStack(spacing: 2) {
-            Glyph(g: g, size: 19, color: tint)
+        VStack(spacing: 1) {
+            Glyph(g: g, size: 19, color: tint).padding(.top, 3)
             Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(tint)
         }
-        .frame(minWidth: 58).frame(height: 44).contentShape(Rectangle())
+        .frame(minWidth: 58).frame(height: 46).contentShape(Rectangle())
     }
 }
 

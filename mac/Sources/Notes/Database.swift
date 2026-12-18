@@ -14,7 +14,7 @@ final class Database {
         sqlite3_open(dir.appendingPathComponent("notes.db").path, &db)
         run("""
         CREATE TABLE IF NOT EXISTS notebooks(id TEXT PRIMARY KEY, name TEXT NOT NULL,
-          updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0)
+          updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0, color INTEGER NOT NULL DEFAULT -1)
         """)
         run("""
         CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL,
@@ -29,6 +29,7 @@ final class Database {
         run("ALTER TABLE notes ADD COLUMN remote_mod TEXT")
         run("ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
         run("ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+        run("ALTER TABLE notebooks ADD COLUMN color INTEGER NOT NULL DEFAULT -1")
         run("ALTER TABLE notebooks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
         run("CREATE TABLE IF NOT EXISTS tombstones(drive_id TEXT PRIMARY KEY)")
         run("CREATE TABLE IF NOT EXISTS versions(note_id TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(note_id, at))")
@@ -200,30 +201,30 @@ final class Database {
 
     func clearTombstone(_ id: String) { run("DELETE FROM tombstones WHERE drive_id = ?", [id]) }
 
-    struct NbRow: Equatable { var id: String; var name: String; var updated: Int64; var deleted: Bool; var locked: Bool = false }
+    struct NbRow: Equatable { var id: String; var name: String; var updated: Int64; var deleted: Bool; var locked: Bool = false; var color: Int = -1 }
 
     func notebooksAll() -> [NbRow] {
         var out: [NbRow] = []
-        query("SELECT id,name,updated_at,deleted,locked FROM notebooks") { s in
-            out.append(NbRow(id: text(s, 0), name: text(s, 1), updated: sqlite3_column_int64(s, 2), deleted: sqlite3_column_int64(s, 3) == 1, locked: sqlite3_column_int64(s, 4) == 1))
+        query("SELECT id,name,updated_at,deleted,locked,color FROM notebooks") { s in
+            out.append(NbRow(id: text(s, 0), name: text(s, 1), updated: sqlite3_column_int64(s, 2), deleted: sqlite3_column_int64(s, 3) == 1, locked: sqlite3_column_int64(s, 4) == 1, color: Int(sqlite3_column_int64(s, 5))))
         }
         return out
     }
 
     func saveNotebookRow(_ r: NbRow) {
-        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted,locked) VALUES(?,?,?,?,?)", [r.id, r.name, r.updated, r.deleted, r.locked])
+        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted,locked,color) VALUES(?,?,?,?,?,?)", [r.id, r.name, r.updated, r.deleted, r.locked, r.color])
     }
 
     func allNotebooks() -> [Notebook] {
         var out: [Notebook] = []
-        query("SELECT id,name,locked FROM notebooks WHERE deleted = 0 ORDER BY name COLLATE NOCASE") { s in
-            out.append(Notebook(id: text(s, 0), name: text(s, 1), locked: sqlite3_column_int64(s, 2) == 1))
+        query("SELECT id,name,locked,color FROM notebooks WHERE deleted = 0 ORDER BY name COLLATE NOCASE") { s in
+            out.append(Notebook(id: text(s, 0), name: text(s, 1), locked: sqlite3_column_int64(s, 2) == 1, color: Int(sqlite3_column_int64(s, 3))))
         }
         return out
     }
 
     func saveNotebook(_ nb: Notebook) {
-        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted,locked) VALUES(?,?,?,0,?)", [nb.id, nb.name, nowMs(), nb.locked])
+        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted,locked,color) VALUES(?,?,?,0,?,?)", [nb.id, nb.name, nowMs(), nb.locked, nb.color])
     }
 
     func deleteNotebook(_ id: String) {
