@@ -373,6 +373,7 @@ fun NoteTile(
     val density = LocalDensity.current
     val fold by animateFloatAsState(if (pressed) 36f else 26f, tween(220), label = "fold")
     val foldPx = with(density) { fold.dp.toPx() }
+    val dens = density.density
     val hasFold = n.label > 0
     val locked = Gate.isLocked(n)
 
@@ -420,7 +421,7 @@ fun NoteTile(
                 Box(
                     Modifier.fillMaxSize().drawBehind {
                         val p = Path().apply {
-                            val r = minOf(5f * this.density, foldPx / 3f)
+                            val r = minOf(5f * dens, foldPx / 3f)
                             val k = r / 1.41421f
                             moveTo(size.width - foldPx + k, k)
                             lineTo(size.width - k, foldPx - k)

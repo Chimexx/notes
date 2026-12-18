@@ -72,7 +72,7 @@ fun SmallPill(text: String, pal: Pal, onClick: () -> Unit) {
 /** Layers drawn above the whole app. The app underneath blurs while any of them is open. */
 object Overlay {
     val layers = androidx.compose.runtime.mutableStateMapOf<Int, @Composable () -> Unit>()
-    var blurCount by androidx.compose.runtime.mutableIntStateOf(0)
+    val blurState = androidx.compose.runtime.mutableIntStateOf(0)
     var nextId = 0
 }
 
@@ -87,7 +87,7 @@ fun OverlayLayer(blur: Boolean = true, content: @Composable () -> Unit) {
         onDispose { Overlay.layers.remove(id) }
     }
     androidx.compose.runtime.DisposableEffect(blur) {
-        if (blur) Overlay.blurCount++
-        onDispose { if (blur) Overlay.blurCount-- }
+        if (blur) Overlay.blurState.intValue++
+        onDispose { if (blur) Overlay.blurState.intValue-- }
     }
 }
