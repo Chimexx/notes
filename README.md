@@ -17,3 +17,11 @@ Needs only the Command Line Tools (`xcode-select --install`). No Xcode, no Apple
 cd mac && ./build.sh run
 ```
 This makes `mac/build/Notes.app`. Drag it to Applications if you like.
+
+## Google sign-in
+Android needs nothing in code: an OAuth client of type Android (package `app.notes`, SHA-1 of the signing key) in your Google Cloud project.
+The Mac reads `~/Library/Application Support/Notes/google-client.json`:
+```
+{"client_id": "....apps.googleusercontent.com", "client_secret": "..."}
+```
+using a Desktop-app OAuth client from the same project. Notes sync as Markdown files; see `shared/SYNC_FORMAT.md`.

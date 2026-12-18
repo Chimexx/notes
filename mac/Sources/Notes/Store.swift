@@ -1,15 +1,18 @@
 import SwiftUI
 
 final class Store: ObservableObject {
-    private let db = Database()
+    let db = Database()
     @Published var notes: [Note] = []
     @Published var notebooks: [Notebook] = []
 
-    init() { reload() }
+    init() { SyncEngine.shared.store = self; reload() }
+
+    private func changed() { reload(); SyncEngine.shared.kick() }
 
     func reload() {
-        notes = db.allNotes()
-        notebooks = db.allNotebooks()
+        let n = db.allNotes(), b = db.allNotebooks()
+        if Thread.isMainThread { notes = n; notebooks = b }
+        else { DispatchQueue.main.async { self.notes = n; self.notebooks = b } }
     }
 
     func note(_ id: String) -> Note? { notes.first { $0.id == id } }
@@ -23,7 +26,7 @@ final class Store: ObservableObject {
             trashedAt: nil, createdAt: now, updatedAt: now
         )
         db.save(n)
-        reload()
+        changed()
         return n
     }
 
@@ -31,16 +34,16 @@ final class Store: ObservableObject {
         var m = n
         m.updatedAt = nowMs()
         db.save(m)
-        reload()
+        changed()
     }
 
     func trash(_ id: String) { if var n = note(id) { n.trashedAt = nowMs(); update(n) } }
     func restore(_ id: String) { if var n = note(id) { n.trashedAt = nil; update(n) } }
-    func deleteForever(_ id: String) { db.deleteNote(id); reload() }
-    func emptyTrash() { notes.filter { $0.trashedAt != nil }.forEach { db.deleteNote($0.id) }; reload() }
+    func deleteForever(_ id: String) { db.deleteNote(id); changed() }
+    func emptyTrash() { notes.filter { $0.trashedAt != nil }.forEach { db.deleteNote($0.id) }; changed() }
     func addNotebook(_ name: String) {
         db.saveNotebook(Notebook(id: UUID().uuidString, name: name.trimmingCharacters(in: .whitespaces)))
-        reload()
+        changed()
     }
-    func deleteNotebook(_ id: String) { db.deleteNotebook(id); reload() }
+    func deleteNotebook(_ id: String) { db.deleteNotebook(id); changed() }
 }

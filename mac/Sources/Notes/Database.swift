@@ -21,8 +21,13 @@ final class Database {
           notebook_id TEXT, label INTEGER NOT NULL DEFAULT 0, paper INTEGER NOT NULL DEFAULT 0,
           favorite INTEGER NOT NULL DEFAULT 0, quick INTEGER NOT NULL DEFAULT 0,
           locked INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER,
-          created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 1)
+          created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 1,
+          drive_id TEXT, remote_mod TEXT)
         """)
+        // older databases: add the sync columns (fails harmlessly if they already exist)
+        run("ALTER TABLE notes ADD COLUMN drive_id TEXT")
+        run("ALTER TABLE notes ADD COLUMN remote_mod TEXT")
+        run("CREATE TABLE IF NOT EXISTS tombstones(drive_id TEXT PRIMARY KEY)")
     }
 
     private func bind(_ stmt: OpaquePointer?, _ values: [Any?]) {
@@ -79,12 +84,79 @@ final class Database {
 
     func save(_ n: Note) {
         run("""
-        INSERT OR REPLACE INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,dirty)
+        INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,dirty)
         VALUES(?,?,?,?,?,?,?,?,?,?,?,1)
+        ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, notebook_id=excluded.notebook_id,
+          label=excluded.label, paper=excluded.paper, favorite=excluded.favorite, quick=excluded.quick,
+          trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, dirty=1
         """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.trashedAt, n.createdAt, n.updatedAt])
     }
 
-    func deleteNote(_ id: String) { run("DELETE FROM notes WHERE id = ?", [id]) }
+    func deleteNote(_ id: String) {
+        run("INSERT OR IGNORE INTO tombstones(drive_id) SELECT drive_id FROM notes WHERE id = ? AND drive_id IS NOT NULL", [id])
+        run("DELETE FROM notes WHERE id = ?", [id])
+    }
+
+    // MARK: sync helpers
+
+    struct SyncRow { var driveId: String?; var remoteMod: String?; var dirty: Bool }
+
+    func syncRows() -> [String: SyncRow] {
+        var out: [String: SyncRow] = [:]
+        query("SELECT id,drive_id,remote_mod,dirty FROM notes") { s in
+            out[text(s, 0)] = SyncRow(
+                driveId: sqlite3_column_type(s, 1) == SQLITE_NULL ? nil : text(s, 1),
+                remoteMod: sqlite3_column_type(s, 2) == SQLITE_NULL ? nil : text(s, 2),
+                dirty: sqlite3_column_int64(s, 3) == 1)
+        }
+        return out
+    }
+
+    func dirtyNotes() -> [Note] {
+        let dirty = Set(syncRows().filter { $0.value.dirty }.keys)
+        return allNotes().filter { dirty.contains($0.id) }
+    }
+
+    func saveFromRemote(_ n: Note, driveId: String?, remoteMod: String?, dirty: Bool = false) {
+        run("""
+        INSERT OR REPLACE INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,locked,trashed_at,created_at,updated_at,dirty,drive_id,remote_mod)
+        VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)
+        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.trashedAt, n.createdAt, n.updatedAt, dirty, driveId, remoteMod])
+    }
+
+    func markRemoteInfo(_ id: String, driveId: String, remoteMod: String) {
+        run("UPDATE notes SET drive_id = ?, remote_mod = ? WHERE id = ?", [driveId, remoteMod, id])
+    }
+
+    /// Clears the dirty flag only if the note was not edited again while uploading.
+    func markSynced(_ id: String, driveId: String, remoteMod: String, updatedAt: Int64) {
+        run("UPDATE notes SET drive_id = ?, remote_mod = ?, dirty = CASE WHEN updated_at = ? THEN 0 ELSE 1 END WHERE id = ?",
+            [driveId, remoteMod, updatedAt, id])
+    }
+
+    func deleteLocalOnly(_ id: String) { run("DELETE FROM notes WHERE id = ?", [id]) }
+
+    func tombstones() -> [String] {
+        var out: [String] = []
+        query("SELECT drive_id FROM tombstones") { s in out.append(text(s, 0)) }
+        return out
+    }
+
+    func clearTombstone(_ id: String) { run("DELETE FROM tombstones WHERE drive_id = ?", [id]) }
+
+    struct NbRow: Equatable { var id: String; var name: String; var updated: Int64; var deleted: Bool }
+
+    func notebooksAll() -> [NbRow] {
+        var out: [NbRow] = []
+        query("SELECT id,name,updated_at,deleted FROM notebooks") { s in
+            out.append(NbRow(id: text(s, 0), name: text(s, 1), updated: sqlite3_column_int64(s, 2), deleted: sqlite3_column_int64(s, 3) == 1))
+        }
+        return out
+    }
+
+    func saveNotebookRow(_ r: NbRow) {
+        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted) VALUES(?,?,?,?)", [r.id, r.name, r.updated, r.deleted])
+    }
 
     func allNotebooks() -> [Notebook] {
         var out: [Notebook] = []
