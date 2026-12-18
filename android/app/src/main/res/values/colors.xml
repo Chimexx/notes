@@ -2,7 +2,9 @@
     <color name="icon_bg">#257DE0</color>
     <color name="window_bg">#0E1116</color>
     <color name="w_card">#EBFFFFFF</color>
-    <color name="w_pill">#F2FFFFFF</color>
+    <color name="w_pill">#F1F2F4</color>
+    <color name="w_quick_text">#5B6270</color>
+    <color name="w_quick_icon">#8A919E</color>
     <color name="w_edge">#D9FFFFFF</color>
     <color name="w_text">#1C2430</color>
     <color name="w_muted">#586273</color>

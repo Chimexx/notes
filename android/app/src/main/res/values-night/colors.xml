@@ -1,6 +1,8 @@
 <resources>
     <color name="w_card">#EB1C212A</color>
-    <color name="w_pill">#F21C212A</color>
+    <color name="w_pill">#1E1E1E</color>
+    <color name="w_quick_text">#B4B4B4</color>
+    <color name="w_quick_icon">#B4B4B4</color>
     <color name="w_edge">#2BFFFFFF</color>
     <color name="w_text">#FFFFFF</color>
     <color name="w_muted">#A9B1BE</color>

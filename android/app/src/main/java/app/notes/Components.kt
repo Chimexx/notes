@@ -73,12 +73,14 @@ fun SmallPill(text: String, pal: Pal, onClick: () -> Unit) {
 object Overlay {
     val layers = androidx.compose.runtime.mutableStateMapOf<Int, @Composable () -> Unit>()
     val blurState = androidx.compose.runtime.mutableIntStateOf(0)
+    /** How many of the blurring layers want only a light blur. */
+    val softState = androidx.compose.runtime.mutableIntStateOf(0)
     var nextId = 0
 }
 
 /** Draws [content] in the overlay host so the app behind it can blur. [blur] says whether it should. */
 @Composable
-fun OverlayLayer(blur: Boolean = true, content: @Composable () -> Unit) {
+fun OverlayLayer(blur: Boolean = true, soft: Boolean = false, content: @Composable () -> Unit) {
     val id = remember { Overlay.nextId++ }
     val body = remember { androidx.compose.runtime.mutableStateOf<@Composable () -> Unit>({}) }
     androidx.compose.runtime.SideEffect { body.value = content }
@@ -87,7 +89,7 @@ fun OverlayLayer(blur: Boolean = true, content: @Composable () -> Unit) {
         onDispose { Overlay.layers.remove(id) }
     }
     androidx.compose.runtime.DisposableEffect(blur) {
-        if (blur) Overlay.blurState.intValue++
-        onDispose { if (blur) Overlay.blurState.intValue-- }
+        if (blur) { Overlay.blurState.intValue++; if (soft) Overlay.softState.intValue++ }
+        onDispose { if (blur) { Overlay.blurState.intValue--; if (soft) Overlay.softState.intValue-- } }
     }
 }

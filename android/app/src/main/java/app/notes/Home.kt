@@ -1,5 +1,14 @@
 package app.notes
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -135,6 +144,12 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     var selected by remember { mutableStateOf(setOf<String>()) }
     var moving by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var dragNote by remember { mutableStateOf<String?>(null) }
+    var dragFolder by remember { mutableStateOf<String?>(null) }
+    var dragPos by remember { mutableStateOf(Offset.Zero) }
+    val folderRects = remember { mutableStateMapOf<String, Rect>() }
+    var mergeAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    fun folderAt(): String? = folderRects.entries.firstOrNull { it.value.contains(dragPos) }?.key
     var confirmDelete by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
@@ -221,16 +236,30 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                             modifier = Modifier.padding(top = 4.dp))
                     }
                 }
-                if (section == "all" && colorFilter == 0 && !selectMode && Store.notebooks.isNotEmpty()) item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp),
-                    ) {
-                        rowItems(Store.notebooks) { nb -> FolderCard(nb, count("nb:${nb.id}")) { section = "nb:${nb.id}" } }
-                    }
-                }
                 stickyHeader {
                     FilterPill(pal, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
+                }
+                if (section == "all" && colorFilter == 0 && !selectMode && Store.notebooks.isNotEmpty()) item {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 0.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
+                    ) {
+                        rowItems(Store.notebooks, key = { it.id }) { nb ->
+                            FolderCard(
+                                nb, count("nb:${nb.id}"),
+                                highlight = (dragNote != null || (dragFolder != null && dragFolder != nb.id)) && folderAt() == nb.id,
+                                ghost = dragFolder == nb.id,
+                                onBounds = { folderRects[nb.id] = it },
+                                onDragStart = { p -> dragFolder = nb.id; dragPos = p },
+                                onDrag = { p -> dragPos = p },
+                                onDragEnd = {
+                                    val t = folderAt()
+                                    if (t != null && t != nb.id) mergeAsk = nb.id to t
+                                    dragFolder = null
+                                },
+                            ) { section = "nb:${nb.id}" }
+                        }
+                    }
                 }
                 if (entries.isEmpty()) {
                     item {
@@ -257,7 +286,19 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                                     NoteTile(
                                         n, pal, stamp, (e.firstIndex + i) * 25L,
                                         selectMode = selectMode, isSelected = n.id in selected,
-                                        onLongClick = { selectMode = true; selected = selected + n.id },
+                                        dragging = dragNote == n.id,
+                                        onDragStart = { p -> selectMode = true; if (n.id !in selected) selected = selected + n.id; dragNote = n.id; dragPos = p },
+                                        onDrag = { p -> dragPos = p },
+                                        onDragEnd = {
+                                            val t = folderAt()
+                                            if (t != null) {
+                                                val ids = selected + n.id
+                                                ids.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = t)) } }
+                                                note = "Moved to ${Store.notebooks.firstOrNull { it.id == t }?.name ?: "notebook"}"
+                                                endSelect()
+                                            }
+                                            dragNote = null
+                                        },
                                     ) { if (selectMode) toggle(n.id) else onOpen(n.id) }
                                 }
                             }
@@ -272,7 +313,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 val allLocked = has && picked().all { it.locked }
                 Row(
                     Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom + 16.dp)
-                        .fillMaxWidth().height(58.dp).glass(RoundedCornerShape(29.dp), pal).padding(horizontal = 6.dp),
+                        .fillMaxWidth().height(56.dp).glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BarAction(G.MoveTo, "Move", pal, has) { moving = true }
@@ -337,7 +378,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 
         }
 
-        OverlayLayer(blur = showMore) {
+        OverlayLayer(blur = showMore, soft = true) {
             Box(Modifier.fillMaxSize()) {
                 AnimatedVisibility(showMore, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
                     Box(Modifier.fillMaxSize().background(Color(0x1A000000))
@@ -410,6 +451,31 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             Text(note, color = pal.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.glass(RoundedCornerShape(24.dp), pal).padding(horizontal = 20.dp, vertical = 14.dp))
         }
 
+        if (dragNote != null || dragFolder != null) {
+            val folderGhost = dragFolder?.let { id -> Store.notebooks.firstOrNull { it.id == id } }
+            Box(
+                Modifier.offset { IntOffset((dragPos.x - 44.dp.toPx()).toInt(), (dragPos.y - 56.dp.toPx()).toInt()) }
+                    .graphicsLayer { rotationZ = 4f; alpha = 0.95f }
+            ) {
+                if (folderGhost != null) FolderCard(folderGhost, count("nb:${folderGhost.id}"))
+                else Box(Modifier.size(width = 76.dp, height = 96.dp).glass(RoundedCornerShape(14.dp), pal, fill = Color(0xFFFBF1CB))) {
+                    if (selected.size > 1) Text("${selected.size}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(NotesBlue).padding(horizontal = 7.dp, vertical = 2.dp))
+                }
+            }
+        }
+        mergeAsk?.let { (from, to) ->
+            val a = Store.notebooks.firstOrNull { it.id == from }?.name ?: ""
+            val b = Store.notebooks.firstOrNull { it.id == to }?.name ?: ""
+            GlassSheet(pal, onDismiss = { mergeAsk = null }) {
+                SheetTitle("Merge $a into $b?", pal)
+                Text("Every note in $a moves to $b, and $a is deleted.", color = pal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GhostPill("Cancel", pal) { mergeAsk = null }
+                    PrimaryPill("Merge", { Store.mergeNotebook(from, to); if (section == "nb:$from") section = "all"; mergeAsk = null; note = "Merged into $b" })
+                }
+            }
+        }
         if (moving) MoveSheet(
             pal, onClose = { moving = false },
             onPick = { nb ->
@@ -430,7 +496,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 @Composable
 private fun FilterPill(pal: Pal, filter: Int, onMenu: () -> Unit, onPick: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 14.dp, bottom = 6.dp)
+        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)
             .glass(RoundedCornerShape(26.dp), pal)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -494,9 +560,14 @@ private class FoldShape(val fold: Float) : androidx.compose.ui.graphics.Shape {
 @Composable
 fun NoteTile(
     n: Note, pal: Pal, stamp: String, delayMs: Long,
-    selectMode: Boolean = false, isSelected: Boolean = false, onLongClick: () -> Unit = {},
+    selectMode: Boolean = false, isSelected: Boolean = false, dragging: Boolean = false,
+    onDragStart: (Offset) -> Unit = {}, onDrag: (Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
     onClick: () -> Unit,
 ) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val startCb by rememberUpdatedState(onDragStart)
+    val dragCb by rememberUpdatedState(onDrag)
+    val endCb by rememberUpdatedState(onDragEnd)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val density = LocalDensity.current
@@ -519,8 +590,17 @@ fun NoteTile(
 
     Column(
         Modifier.fillMaxWidth().pressScale(source)
-            .graphicsLayer { alpha = a; scaleX = s; scaleY = s; translationY = with(density) { ty.dp.toPx() } }
-            .combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = onLongClick),
+            .graphicsLayer { alpha = a * (if (dragging) 0.35f else 1f); scaleX = s; scaleY = s; translationY = with(density) { ty.dp.toPx() } }
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .pointerInput(Unit) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { o -> startCb(origin + o) },
+                    onDrag = { c, _ -> c.consume(); dragCb(origin + c.position) },
+                    onDragEnd = { endCb() },
+                    onDragCancel = { endCb() },
+                )
+            }
+            .combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = {}),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth().height(100.dp)) {
@@ -665,8 +745,8 @@ private fun RowScope.BarAction(g: G, label: String, pal: Pal, enabled: Boolean, 
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        Glyph(g, tint, 21.dp, pressed)
-        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 2.dp))
+        Box(Modifier.padding(top = 4.dp)) { Glyph(g, tint, 21.dp, pressed) }
+        Text(label, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.offset(y = (-2).dp))
     }
 }
 
@@ -680,40 +760,62 @@ private fun MoreItem(text: String, pal: Pal, onClick: () -> Unit) {
 }
 
 val FolderColors = listOf(0xFF8BC34A, 0xFF4DD0E1, 0xFFFFC107, 0xFFFF8A65, 0xFFBA68C8, 0xFF64B5F6).map { Color(it) }
-fun folderColor(nb: Notebook): Color = FolderColors[(nb.id.hashCode() and 0x7fffffff) % FolderColors.size]
+fun folderColor(nb: Notebook): Color =
+    FolderColors[(if (nb.color >= 0) nb.color else (nb.id.hashCode() and 0x7fffffff)) % FolderColors.size]
 
 /** A notebook drawn as a folder: coloured back, papers sticking out, and a blue frosted front with the count and name. */
 @Composable
-fun FolderCard(nb: Notebook, count: Int, onClick: () -> Unit) {
+fun FolderCard(
+    nb: Notebook, count: Int, highlight: Boolean = false, ghost: Boolean = false,
+    onBounds: (Rect) -> Unit = {},
+    onDragStart: (Offset) -> Unit = {}, onDrag: (Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
+    onClick: () -> Unit = {},
+) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val lift by animateFloatAsState(if (pressed) 1f else 0f, tween(180), label = "lift")
+    val lift by animateFloatAsState(if (pressed || highlight) 1f else 0f, tween(180), label = "lift")
+    val grow by animateFloatAsState(if (highlight) 1.08f else 1f, tween(160), label = "grow")
     val tint = folderColor(nb)
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val startCb by rememberUpdatedState(onDragStart)
+    val dragCb by rememberUpdatedState(onDrag)
+    val endCb by rememberUpdatedState(onDragEnd)
     Box(
-        Modifier.width(116.dp).height(96.dp).pressScale(src)
+        Modifier.width(104.dp).height(80.dp).pressScale(src)
+            .graphicsLayer { scaleX = grow; scaleY = grow; alpha = if (ghost) 0.35f else 1f }
+            .onGloballyPositioned { origin = it.positionInRoot(); onBounds(it.boundsInRoot()) }
+            .pointerInput(Unit) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { o -> startCb(origin + o) },
+                    onDrag = { c, _ -> c.consume(); dragCb(origin + c.position) },
+                    onDragEnd = { endCb() },
+                    onDragCancel = { endCb() },
+                )
+            }
             .clickable(interactionSource = src, indication = null, onClick = onClick),
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val w = size.width; val h = size.height; val r = 18.dp.toPx()
+            val w = size.width; val h = size.height; val r = 12.dp.toPx()
             clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, r, r)) }) {
                 drawRect(tint)
                 drawRect(Brush.verticalGradient(listOf(Color(0x33FFFFFF), Color(0x00FFFFFF)), 0f, h * 0.5f))
-                val up = lift * 5.dp.toPx()
-                drawRoundRect(Color(0xCCFFFFFF), Offset(w * 0.34f, h * 0.12f - up), Size(w * 0.5f, h * 0.5f), CornerRadius(7.dp.toPx()))
-                drawRoundRect(Color.White, Offset(w * 0.2f, h * 0.17f - up * 1.4f), Size(w * 0.5f, h * 0.5f), CornerRadius(7.dp.toPx()))
+                val up = lift * 4.dp.toPx()
+                drawRoundRect(Color(0xCCFFFFFF), Offset(w * 0.34f, h * 0.10f - up), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
+                drawRoundRect(Color.White, Offset(w * 0.2f, h * 0.15f - up * 1.4f), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
                 val front = Path().apply {
-                    moveTo(0f, h * 0.27f); lineTo(w * 0.40f, h * 0.27f)
-                    cubicTo(w * 0.50f, h * 0.27f, w * 0.52f, h * 0.40f, w * 0.62f, h * 0.40f)
-                    lineTo(w, h * 0.40f); lineTo(w, h); lineTo(0f, h); close()
+                    moveTo(0f, h * 0.30f); lineTo(w * 0.40f, h * 0.30f)
+                    cubicTo(w * 0.50f, h * 0.30f, w * 0.52f, h * 0.42f, w * 0.62f, h * 0.42f)
+                    lineTo(w, h * 0.42f); lineTo(w, h); lineTo(0f, h); close()
                 }
-                drawPath(front, Brush.verticalGradient(listOf(Color(0xB82E7FE3), Color(0xE0183E78)), h * 0.27f, h))
+                drawPath(front, Brush.verticalGradient(listOf(Color(0xB82E7FE3), Color(0xE0183E78)), h * 0.30f, h))
                 drawPath(front, Color(0x22FFFFFF), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
             }
+            if (highlight) drawRoundRect(Color.White, size = Size(w, h), cornerRadius = CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 10.dp, bottom = 10.dp)) {
-            Text("$count", color = Color(0xCCFFFFFF), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            Text(nb.name, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 8.dp, bottom = 8.dp)) {
+            Text("$count", color = Color(0xCCFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text(nb.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
-        if (nb.locked) Box(Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 10.dp)) { Glyph(G.Lock, Color(0xE6FFFFFF), 16.dp, false) }
+        if (nb.locked) Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)) { Glyph(G.Lock, Color(0xE6FFFFFF), 14.dp, false) }
     }
 }
