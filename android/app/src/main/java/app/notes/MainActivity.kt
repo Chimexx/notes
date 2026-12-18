@@ -1,6 +1,10 @@
 package app.notes
 
 import android.os.Bundle
+import androidx.compose.ui.draw.blur
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
 import androidx.fragment.app.FragmentActivity
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -86,7 +90,14 @@ class MainActivity : FragmentActivity() {
                     LocalPal provides pal,
                     LocalContentColor provides pal.text,
                     LocalTextSelectionColors provides TextSelectionColors(NotesBlue, NotesBlue.copy(alpha = 0.3f)),
-                ) { NotesApp() }
+                ) {
+                    val blur by androidx.compose.animation.core.animateDpAsState(
+                        if (Overlay.blurCount > 0) 22.dp else 0.dp, androidx.compose.animation.core.tween(240), label = "blur")
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().blur(blur)) { NotesApp() }
+                        Overlay.layers.values.toList().forEach { it() }
+                    }
+                }
             }
         }
     }

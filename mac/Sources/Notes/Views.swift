@@ -308,8 +308,11 @@ private struct FoldShape: Shape {
         var p = Path()
         p.move(to: CGPoint(x: r.minX + radius, y: r.minY))
         if cut > 0 {
-            p.addLine(to: CGPoint(x: r.maxX - cut, y: r.minY))
-            p.addLine(to: CGPoint(x: r.maxX, y: r.minY + cut))
+            let rr = min(5, cut / 3), k = rr / 1.41421
+            p.addLine(to: CGPoint(x: r.maxX - cut - rr, y: r.minY))
+            p.addQuadCurve(to: CGPoint(x: r.maxX - cut + k, y: r.minY + k), control: CGPoint(x: r.maxX - cut, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX - k, y: r.minY + cut - k))
+            p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.minY + cut + rr), control: CGPoint(x: r.maxX, y: r.minY + cut))
         } else {
             p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
             p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY), tangent2End: CGPoint(x: r.maxX, y: r.minY + radius), radius: radius)
@@ -334,9 +337,14 @@ private struct FlapShape: Shape {
 
     func path(in r: CGRect) -> Path {
         var p = Path()
-        p.move(to: CGPoint(x: r.maxX - size, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + size))
-        p.addLine(to: CGPoint(x: r.maxX - size, y: r.minY + size))
+        let rr = min(5, size / 3), k = rr / 1.41421
+        p.move(to: CGPoint(x: r.maxX - size + k, y: r.minY + k))
+        p.addLine(to: CGPoint(x: r.maxX - k, y: r.minY + size - k))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - rr, y: r.minY + size), control: CGPoint(x: r.maxX, y: r.minY + size))
+        p.addLine(to: CGPoint(x: r.maxX - size + rr, y: r.minY + size))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - size, y: r.minY + size - rr), control: CGPoint(x: r.maxX - size, y: r.minY + size))
+        p.addLine(to: CGPoint(x: r.maxX - size, y: r.minY + rr))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - size + k, y: r.minY + k), control: CGPoint(x: r.maxX - size, y: r.minY))
         p.closeSubpath()
         return p
     }

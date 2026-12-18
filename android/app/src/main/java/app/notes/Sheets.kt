@@ -44,11 +44,16 @@ import androidx.compose.ui.unit.sp
 /** A bottom sheet in the design's glass. There are no system dialogs anywhere in the app. */
 @Composable
 fun GlassSheet(pal: Pal, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    OverlayLayer { SheetBody(pal, onDismiss, content) }
+}
+
+@Composable
+private fun SheetBody(pal: Pal, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     BackHandler(onBack = onDismiss)
     Box(
-        Modifier.fillMaxSize().background(Color(0x59000000))
+        Modifier.fillMaxSize().background(Color(0x26000000))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
     ) {
         AnimatedVisibility(

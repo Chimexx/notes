@@ -257,10 +257,11 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             }
         }
 
-        // Side menu: scrim, then the glass panel.
+        // Side menu: blurred app behind, then the glass panel.
+        OverlayLayer(blur = menu) {
         AnimatedVisibility(menu, enter = fadeIn(tween(180)), exit = fadeOut(tween(160))) {
             Box(
-                Modifier.fillMaxSize().background(Color(0x40000000))
+                Modifier.fillMaxSize().background(Color(0x1A000000))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { menu = false }
             )
         }
@@ -276,6 +277,8 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 onSettings = { menu = false; onSettings() },
                 onManage = { menu = false; manage = true },
             )
+        }
+
         }
 
         if (moving) MoveSheet(
@@ -346,7 +349,12 @@ private class FoldShape(val fold: Float) : androidx.compose.ui.graphics.Shape {
     ): androidx.compose.ui.graphics.Outline {
         val f = fold.coerceAtMost(size.width)
         val p = Path().apply {
-            moveTo(0f, 0f); lineTo(size.width - f, 0f); lineTo(size.width, f)
+            val r = minOf(5f * density.density, f / 3f)
+            val k = r / 1.41421f
+            moveTo(0f, 0f); lineTo(size.width - f - r, 0f)
+            quadraticTo(size.width - f, 0f, size.width - f + k, k)
+            lineTo(size.width - k, f - k)
+            quadraticTo(size.width, f, size.width, f + r)
             lineTo(size.width, size.height); lineTo(0f, size.height); close()
         }
         return androidx.compose.ui.graphics.Outline.Generic(p)
@@ -412,7 +420,16 @@ fun NoteTile(
                 Box(
                     Modifier.fillMaxSize().drawBehind {
                         val p = Path().apply {
-                            moveTo(size.width - foldPx, 0f); lineTo(size.width, foldPx); lineTo(size.width - foldPx, foldPx); close()
+                            val r = minOf(5f * this.density, foldPx / 3f)
+                            val k = r / 1.41421f
+                            moveTo(size.width - foldPx + k, k)
+                            lineTo(size.width - k, foldPx - k)
+                            quadraticTo(size.width, foldPx, size.width - r, foldPx)
+                            lineTo(size.width - foldPx + r, foldPx)
+                            quadraticTo(size.width - foldPx, foldPx, size.width - foldPx, foldPx - r)
+                            lineTo(size.width - foldPx, r)
+                            quadraticTo(size.width - foldPx, 0f, size.width - foldPx + k, k)
+                            close()
                         }
                         drawPath(p, foldColor)
                     }

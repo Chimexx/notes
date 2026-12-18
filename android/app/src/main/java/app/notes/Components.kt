@@ -67,3 +67,27 @@ fun SmallPill(text: String, pal: Pal, onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) { Text(text, color = pal.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
 }
+
+
+/** Layers drawn above the whole app. The app underneath blurs while any of them is open. */
+object Overlay {
+    val layers = androidx.compose.runtime.mutableStateMapOf<Int, @Composable () -> Unit>()
+    var blurCount by androidx.compose.runtime.mutableIntStateOf(0)
+    var nextId = 0
+}
+
+/** Draws [content] in the overlay host so the app behind it can blur. [blur] says whether it should. */
+@Composable
+fun OverlayLayer(blur: Boolean = true, content: @Composable () -> Unit) {
+    val id = remember { Overlay.nextId++ }
+    val body = remember { androidx.compose.runtime.mutableStateOf<@Composable () -> Unit>({}) }
+    androidx.compose.runtime.SideEffect { body.value = content }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        Overlay.layers[id] = { body.value() }
+        onDispose { Overlay.layers.remove(id) }
+    }
+    androidx.compose.runtime.DisposableEffect(blur) {
+        if (blur) Overlay.blurCount++
+        onDispose { if (blur) Overlay.blurCount-- }
+    }
+}
