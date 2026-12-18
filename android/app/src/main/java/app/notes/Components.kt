@@ -26,7 +26,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeChild
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 
@@ -41,7 +41,7 @@ fun Modifier.glass(shape: Shape, pal: Pal, fill: Color = pal.glass, elevation: D
 fun Modifier.frosted(shape: Shape, pal: Pal, haze: dev.chrisbanes.haze.HazeState, elevation: Dp = 14.dp): Modifier =
     this.shadow(elevation, shape, ambientColor = pal.shadow, spotColor = pal.shadow)
         .clip(shape)
-        .hazeEffect(
+        .hazeChild(
             state = haze,
             style = dev.chrisbanes.haze.HazeStyle(
                 backgroundColor = pal.screen,

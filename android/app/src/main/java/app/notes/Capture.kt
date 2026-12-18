@@ -1,5 +1,7 @@
 package app.notes
 
+import androidx.compose.foundation.layout.defaultMinSize
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -111,6 +113,17 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var text by remember { mutableStateOf(TextFieldValue("")) }
+    val undo = remember { ArrayList<TextFieldValue>() }
+    val redo = remember { ArrayList<TextFieldValue>() }
+    var lastPush by remember { mutableStateOf(0L) }
+    fun change(v: TextFieldValue, force: Boolean = false) {
+        if (v.text != text.text) {
+            val now = System.currentTimeMillis()
+            if (force || now - lastPush > 700) { undo.add(text); if (undo.size > 200) undo.removeAt(0); lastPush = now }
+            redo.clear()
+        }
+        text = v
+    }
     var paper by remember { mutableStateOf(Random.nextInt(PaperColors.size)) }
     var locked by remember { mutableStateOf(false) }
     var tags by remember { mutableStateOf("") }
@@ -164,13 +177,10 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         decorationBox = { inner -> if (title.isEmpty()) Text("Title (optional)", color = ink.copy(alpha = 0.4f), fontSize = 21.sp, fontWeight = FontWeight.SemiBold); inner() },
                     )
-                    BasicTextField(
-                        value = text, onValueChange = { text = mdContinueList(text, it) },
-                        textStyle = TextStyle(color = ink, fontSize = 17.sp, lineHeight = 28.sp), cursorBrush = SolidColor(NotesBlue),
-                        visualTransformation = remember { MarkdownTransformation(ink, NotesBlue, -1) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 260.dp).padding(top = 8.dp).focusRequester(focus),
-                        decorationBox = { inner -> if (text.text.isEmpty()) Text("Write something", color = ink.copy(alpha = 0.4f), fontSize = 17.sp, lineHeight = 28.sp); inner() },
-                    )
+                    // Same body as the full editor.
+                    Column(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 280.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
+                        MarkdownBody(text, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 120.dp).focusRequester(focus), "Start writing")
+                    }
                     if (tagsOpen) BasicTextField(
                         value = tags, onValueChange = { tags = it }, singleLine = true,
                         textStyle = TextStyle(color = ink, fontSize = 15.sp), cursorBrush = SolidColor(NotesBlue),
@@ -179,8 +189,20 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
                     )
                     if (files.isNotEmpty()) Text("${files.size} ${if (files.size == 1) "file" else "files"} will be attached", color = Color(0xFF48525F), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    IconBtn(G.Check, ink) { text = mdPrefixLine(text, "- [ ] ") }
+                // Formatting, as in the full editor's toolbar.
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(24.dp)).background(Color(0x0F000000)).padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconBtn(G.Check, ink) { change(mdPrefixLine(text, "- [ ] "), true) }
+                    IconBtn(G.List, ink) { change(mdPrefixLine(text, "- "), true) }
+                    TextBtn("H") { change(mdPrefixLine(text, "# "), true) }
+                    TextBtn("B") { change(mdWrap(text, "**"), true) }
+                    IconBtn(G.Code, ink) { change(mdCode(text), true) }
+                    IconBtn(G.Undo, if (undo.isEmpty()) ink.copy(alpha = 0.3f) else ink) { if (undo.isNotEmpty()) { redo.add(text); text = undo.removeAt(undo.size - 1) } }
+                    IconBtn(G.Redo, if (redo.isEmpty()) ink.copy(alpha = 0.3f) else ink) { if (redo.isNotEmpty()) { undo.add(text); text = redo.removeAt(redo.size - 1) } }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     IconBtn(G.Image, ink) { pick.launch(arrayOf("image/*")) }
                     IconBtn(G.Clip, ink) { pick.launch(arrayOf("application/pdf")) }
                     IconBtn(G.Tag, if (tagsOpen || tags.isNotEmpty()) NotesBlue else ink) { tagsOpen = !tagsOpen }

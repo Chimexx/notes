@@ -46,7 +46,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.Dp
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.haze
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -274,7 +274,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     }
                 }
                 if (section == "all" && colorFilter == 0 && Store.notebooks.isNotEmpty()) item {
-                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().hazeSource(haze)) {
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().haze(haze)) {
                     val folderW = (maxWidth - 30.dp) / 4
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -319,9 +319,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 items(entries) { e ->
                     when (e) {
                         is Entry.Heading -> Text(e.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = pal.text,
-                            modifier = Modifier.fillMaxWidth().hazeSource(haze).padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp))
+                            modifier = Modifier.fillMaxWidth().haze(haze).padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp))
                         is Entry.Cards -> Row(
-                            Modifier.fillMaxWidth().hazeSource(haze).padding(bottom = 14.dp),
+                            Modifier.fillMaxWidth().haze(haze).padding(bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             e.notes.forEachIndexed { i, n ->
@@ -684,8 +684,8 @@ fun NoteTile(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(G.Lock, if (pal.dark) Color(0xFFB9C1CE) else CardInk, 30.dp, pressed) }
                 }
             }
-            AnimatedVisibility(
-                selectMode, Modifier.padding(8.dp),
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selectMode, modifier = Modifier.padding(8.dp),
                 enter = androidx.compose.animation.scaleIn(tween(170), initialScale = 0.6f) + fadeIn(tween(170)),
                 exit = androidx.compose.animation.scaleOut(tween(130), targetScale = 0.6f) + fadeOut(tween(130)),
             ) { Radio(isSelected, 22.dp) }

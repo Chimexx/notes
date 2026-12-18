@@ -65,6 +65,15 @@ struct QuickCaptureView: View {
     @Local private var tagsOpen = false
     @Local private var files: [URL] = []
     @Local private var saved = false
+    @StateObject private var actions = EditorActions()
+
+    private func tool(_ label: String, bold: Bool = false, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label).font(.system(size: 16, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.paperInk)
+                .frame(width: 36, height: 36).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+    }
 
     private func save() {
         let empty = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -112,11 +121,11 @@ struct QuickCaptureView: View {
                     if text.isEmpty {
                         Text("Write something").font(.system(size: 16)).foregroundStyle(Palette.paperInk.opacity(0.4)).padding(.top, 8).padding(.leading, 10)
                     }
-                    TextEditor(text: $text)
-                        .font(.system(size: 16)).foregroundStyle(Palette.paperInk)
-                        .scrollContentBackground(.hidden).background(Color.clear)
+                    // The same Markdown editor as full notes: live formatting, ruled lines, tappable checkboxes.
+                    MarkdownEditor(text: $text, actions: actions)
                 }
                 .frame(maxHeight: .infinity).padding(.horizontal, 2)
+                .environment(\.colorScheme, .light)
                 if tagsOpen {
                     TextField("Tags, separated by commas", text: $tags)
                         .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(Palette.paperInk)
@@ -128,8 +137,18 @@ struct QuickCaptureView: View {
                     Text("\(files.count) \(files.count == 1 ? "file" : "files") will be attached")
                         .font(.system(size: 12)).foregroundStyle(Palette.cardText).padding(.bottom, 6)
                 }
+                HStack(spacing: 2) {
+                    IconButton(g: .check, tint: Palette.paperInk, help: "Checklist") { actions.prefix("- [ ] ") }
+                    IconButton(g: .list, tint: Palette.paperInk, help: "List") { actions.prefix("- ") }
+                    tool("H") { actions.prefix("# ") }
+                    tool("B", bold: true) { actions.wrap("**") }
+                    IconButton(g: .code, tint: Palette.paperInk, help: "Code") { actions.code() }
+                    IconButton(g: .undo, tint: Palette.paperInk, help: "Undo") { actions.undo() }
+                    IconButton(g: .redo, tint: Palette.paperInk, help: "Redo") { actions.redo() }
+                    Spacer()
+                }
+                .padding(.bottom, 2)
                 HStack(spacing: 6) {
-                    IconButton(g: .check, tint: Palette.paperInk, help: "Checklist") { text += (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + "- [ ] " }
                     IconButton(g: .image, tint: Palette.paperInk, help: "Add a picture") { attach(["png", "jpg", "jpeg", "heic", "webp"]) }
                     IconButton(g: .clip, tint: Palette.paperInk, help: "Add a PDF") { attach(["pdf"]) }
                     IconButton(g: .tag, tint: tagsOpen || !tags.isEmpty ? Palette.blue : Palette.paperInk, help: "Tags") { tagsOpen.toggle() }
@@ -153,7 +172,7 @@ struct QuickCaptureView: View {
                     .background(Capsule().fill(Color.white.opacity(0.7)))
             }
         }
-        .frame(width: 560, height: 380)
+        .frame(width: 600, height: 440)
         .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Palette.paper[paper]))
         .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white.opacity(0.8), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
