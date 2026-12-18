@@ -82,6 +82,30 @@ class DriveApi(private val token: String) {
         return RFile(j.getString("id"), name, j.getString("modifiedTime"))
     }
 
+    /** Raw bytes of a file, for pictures and PDFs. */
+    fun downloadBytes(id: String): ByteArray {
+        val c = URL("https://www.googleapis.com/drive/v3/files/$id?alt=media").openConnection() as HttpURLConnection
+        c.connectTimeout = 15000
+        c.readTimeout = 60000
+        c.setRequestProperty("Authorization", "Bearer $token")
+        val code = c.responseCode
+        if (code == 401) throw AuthExpired()
+        if (code !in 200..299) throw IOException("Drive error $code")
+        return c.inputStream.use { it.readBytes() }
+    }
+
+    fun createBytes(folder: String, name: String, bytes: ByteArray, mime: String): RFile {
+        val b = "notes_boundary_7f3a"
+        val meta = JSONObject().put("name", name).put("parents", JSONArray().put(folder)).toString()
+        val out = java.io.ByteArrayOutputStream()
+        out.write("--$b\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n$meta\r\n--$b\r\nContent-Type: $mime\r\n\r\n".toByteArray())
+        out.write(bytes)
+        out.write("\r\n--$b--".toByteArray())
+        val j = JSONObject(call("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime",
+            "multipart/related; boundary=$b", out.toByteArray()))
+        return RFile(j.getString("id"), name, j.getString("modifiedTime"))
+    }
+
     fun delete(id: String) {
         try { call("DELETE", "https://www.googleapis.com/drive/v3/files/$id") }
         catch (e: IOException) { if (e.message?.contains("Drive error 404") != true) throw e }

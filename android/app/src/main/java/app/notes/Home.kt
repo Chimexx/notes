@@ -78,7 +78,7 @@ fun inSection(n: Note, section: String): Boolean = when {
     section == "fav" -> n.favorite
     section == "quick" -> n.quick
     section == "locked" -> Gate.isLocked(n)
-    section == "attach" -> false   // arrives with attachments
+    section == "attach" -> Store.attachments.any { it.noteId == n.id }
     section.startsWith("nb:") -> n.notebookId == section.removePrefix("nb:")
     else -> true
 }

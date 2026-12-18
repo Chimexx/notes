@@ -1,5 +1,6 @@
 package app.notes
 
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.focusRequester
 import android.app.Activity
 import androidx.activity.compose.BackHandler
@@ -82,6 +83,11 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     var body by remember(id) { mutableStateOf(TextFieldValue(live.body)) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var popup by remember { mutableStateOf("") }          // "", "menu", "colors", "notebook"
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var viewing by remember { mutableStateOf<Attachment?>(null) }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) scope.launch { save(); Attach.add(Sync.appCtx, uri, id) } }
     val titleFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(id) {
         // A brand new note opens with the cursor in the title.
@@ -162,6 +168,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                         inner()
                     },
                 )
+                IconBtn(G.Clip, CardInk) { pick.launch(arrayOf("image/*", "application/pdf")) }
                 IconBtn(G.More, CardInk) { popup = "menu" }
             }
             Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -169,6 +176,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                 Text("$nbName, $date", fontSize = 13.sp, color = EditorMuted)
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                AttachmentRow(id) { viewing = it }
                 BasicTextField(
                     value = body, onValueChange = { change(mdContinueList(body, it)) },
                     textStyle = TextStyle(color = CardInk, fontSize = 17.sp, lineHeight = 30.sp),
@@ -215,7 +223,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         Row(
             Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = toolbarBottom)
                 .fillMaxWidth().glass(RoundedCornerShape(28.dp), pg)
-                .padding(horizontal = 8.dp, vertical = 5.dp),
+                .padding(horizontal = 4.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBtn(G.Check, CardInk) { change(mdPrefixLine(body, "- [ ] "), force = true) }
@@ -223,6 +231,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             TextBtn("H") { change(mdPrefixLine(body, "# "), force = true) }
             TextBtn("B") { change(mdWrap(body, "**"), force = true) }
             IconBtn(G.Code, CardInk) { change(mdCode(body), force = true) }
+            IconBtn(G.Image, CardInk) { pick.launch(arrayOf("image/*", "application/pdf")) }
             IconBtn(G.Undo, if (undo.isEmpty()) CardInk.copy(alpha = 0.3f) else CardInk) {
                 if (undo.isNotEmpty()) { redo.add(body); body = undo.removeAt(undo.size - 1) }
             }
@@ -231,6 +240,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             }
         }
 
+        viewing?.let { a -> AttachmentViewer(a, onClose = { viewing = null }, onRemove = { Store.removeAttachment(a); viewing = null }) }
         if (askLock) GlassSheet(pg, onDismiss = { askLock = false; askPrefs.edit().putBoolean(id, true).apply() }) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0x29257DE0)), contentAlignment = Alignment.Center) { Glyph(G.Lock, NotesBlue, 26.dp) }

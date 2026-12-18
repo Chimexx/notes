@@ -99,12 +99,17 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     var tab by rememberSaveable { mutableStateOf(0) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    val tabs = listOf("All", "Notes", "Quick notes")
+    val tabs = listOf("All", "Notes", "Images", "PDFs")
     val q = query.trim()
-    val results = if (q.isEmpty()) emptyList() else Store.notes.filter { n ->
-        n.trashedAt == null && !Gate.isLocked(n) && (n.title.contains(q, true) || n.body.contains(q, true)) &&
-            (tab == 0 || (tab == 1 && !n.quick) || (tab == 2 && n.quick))
+    val results = if (q.isEmpty() || tab >= 2) emptyList() else Store.notes.filter { n ->
+        n.trashedAt == null && !Gate.isLocked(n) && (n.title.contains(q, true) || n.body.contains(q, true))
     }.sortedByDescending { it.updatedAt }
+    val fileHits = if (q.isEmpty() || tab == 1) emptyList() else Store.attachments.filter { a ->
+        val n = Store.get(a.noteId)
+        n != null && n.trashedAt == null && !Gate.isLocked(n) && (a.ocr.contains(q, true) || a.name.contains(q, true)) &&
+            (tab == 0 || (tab == 2 && !a.isPdf) || (tab == 3 && a.isPdf))
+    }
+    val total = results.size + fileHits.size
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
@@ -123,13 +128,38 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                 }
             }
             if (q.isNotEmpty()) {
-                Text("${results.size} ${if (results.size == 1) "result" else "results"} for \u201c$q\u201d", color = pal.muted, fontSize = 14.sp,
+                Text("$total ${if (total == 1) "result" else "results"} for \u201c$q\u201d", color = pal.muted, fontSize = 14.sp,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp))
             }
             LazyColumn(
                 Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                items(fileHits, key = { "f" + it.id }) { a ->
+                    val src = remember { MutableInteractionSource() }
+                    val note = Store.get(a.noteId)
+                    val thumb = rememberThumb(a)
+                    val inOcr = a.ocr.replace('\u000C', ' ').replace('\n', ' ')
+                    Row(
+                        Modifier.fillMaxWidth().pressScale(src).clip(RoundedCornerShape(20.dp)).background(pal.card)
+                            .clickable(interactionSource = src, indication = null) { onOpen(a.noteId) }.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(84.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x14808080))) {
+                            if (thumb != null) androidx.compose.foundation.Image(thumb, a.name, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(highlight(a.name.substringBeforeLast('.'), q), color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (a.isPdf) Text(highlight("\u201C" + snippet(inOcr, q) + "\u201D", q), color = pal.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
+                            else Text(highlight("Text in the picture: " + snippet(inOcr, q), q), color = pal.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
+                            val page = if (a.isPdf) Attach.pageOf(a.ocr, q) else 0
+                            Text(
+                                if (a.isPdf) "PDF" + (if (page > 0) ", page $page" else "") else "Image in ${note?.title?.ifBlank { "Untitled" } ?: "a note"}",
+                                color = pal.muted, fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
                 items(results, key = { it.id }) { n ->
                     val src = remember { MutableInteractionSource() }
                     Row(
@@ -149,7 +179,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                     }
                 }
                 item {
-                    Text("Locked notes are not searched until you unlock them.", color = pal.muted, fontSize = 14.sp,
+                    Text("Locked notes are not searched until you unlock them. Pictures and PDFs are read on your phone.", color = pal.muted, fontSize = 14.sp,
                         modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 110.dp))
                 }
             }

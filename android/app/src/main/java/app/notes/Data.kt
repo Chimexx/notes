@@ -26,6 +26,15 @@ data class Note(
     val locked: Boolean = false,
 )
 
+/** A picture or PDF on a note. The file is stored once per [blob] (a hash of its bytes), so the same file is never kept twice. */
+data class Attachment(
+    val id: String, val noteId: String, val blob: String, val name: String, val mime: String,
+    val size: Long, val pages: Int, val w: Int, val h: Int, val ext: String, val updated: Long,
+    val deleted: Boolean = false, val ocr: String = "",
+) {
+    val isPdf get() = mime == "application/pdf"
+}
+
 data class Version(val at: Long, val title: String, val body: String, val device: String)
 
 data class Notebook(val id: String, val name: String, val locked: Boolean = false)
@@ -39,7 +48,7 @@ val LabelColors = listOf(
     0xFFCF4141, 0xFFE2791B, 0xFFE8B90C, 0xFF2F9155, 0xFF257DE0, 0xFF8352C6,
 ).map { Color(it) }
 
-class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 4) {
+class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 5) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE notebooks(id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
@@ -55,6 +64,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 4) {
         )
         db.execSQL("CREATE TABLE tombstones(drive_id TEXT PRIMARY KEY)")
         db.execSQL("CREATE TABLE versions(note_id TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(note_id, at))")
+        db.execSQL("CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, note_id TEXT NOT NULL, blob TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, pages INTEGER NOT NULL DEFAULT 0, w INTEGER NOT NULL DEFAULT 0, h INTEGER NOT NULL DEFAULT 0, ext TEXT NOT NULL, updated INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ocr TEXT NOT NULL DEFAULT '')")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -66,6 +76,9 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 4) {
         if (oldVersion < 3) {
             try { db.execSQL("ALTER TABLE notebooks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
             try { db.execSQL("ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+        }
+        if (oldVersion < 5) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, note_id TEXT NOT NULL, blob TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, pages INTEGER NOT NULL DEFAULT 0, w INTEGER NOT NULL DEFAULT 0, h INTEGER NOT NULL DEFAULT 0, ext TEXT NOT NULL, updated INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ocr TEXT NOT NULL DEFAULT '')")
         }
         if (oldVersion < 4) {
             db.execSQL("CREATE TABLE IF NOT EXISTS versions(note_id TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(note_id, at))")
@@ -206,6 +219,28 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 4) {
         writableDatabase.insertWithOnConflict("notebooks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    // ---------- attachments ----------
+
+    fun attachments(includeDeleted: Boolean = false): List<Attachment> {
+        val out = ArrayList<Attachment>()
+        val q = "SELECT id,note_id,blob,name,mime,size,pages,w,h,ext,updated,deleted,ocr FROM attachments" + (if (includeDeleted) "" else " WHERE deleted = 0") + " ORDER BY updated"
+        readableDatabase.rawQuery(q, null).use { c ->
+            while (c.moveToNext()) out.add(Attachment(
+                c.getString(0), c.getString(1), c.getString(2), c.getString(3), c.getString(4), c.getLong(5), c.getInt(6),
+                c.getInt(7), c.getInt(8), c.getString(9), c.getLong(10), c.getInt(11) == 1, c.getString(12),
+            ))
+        }
+        return out
+    }
+
+    fun saveAttachment(a: Attachment) {
+        val v = ContentValues()
+        v.put("id", a.id); v.put("note_id", a.noteId); v.put("blob", a.blob); v.put("name", a.name); v.put("mime", a.mime)
+        v.put("size", a.size); v.put("pages", a.pages); v.put("w", a.w); v.put("h", a.h); v.put("ext", a.ext)
+        v.put("updated", a.updated); v.put("deleted", if (a.deleted) 1 else 0); v.put("ocr", a.ocr)
+        writableDatabase.insertWithOnConflict("attachments", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
     // ---------- version history ----------
 
     fun versions(noteId: String): List<Version> {
@@ -249,6 +284,8 @@ object Store {
         private set
     var notebooks by mutableStateOf(emptyList<Notebook>())
         private set
+    var attachments by mutableStateOf(emptyList<Attachment>())
+        private set
 
     fun init(ctx: Context) {
         if (db == null) {
@@ -266,6 +303,7 @@ object Store {
         val d = db ?: return
         notes = d.allNotes()
         notebooks = d.allNotebooks()
+        attachments = d.attachments()
     }
 
     fun get(id: String): Note? = notes.firstOrNull { it.id == id }
@@ -309,13 +347,23 @@ object Store {
         get(id)?.let { update(it.copy(trashedAt = null)) }
     }
 
+    fun attachmentsOf(noteId: String): List<Attachment> = attachments.filter { it.noteId == noteId }
+
+    fun saveAttachment(a: Attachment) { db?.saveAttachment(a); changed() }
+
+    fun removeAttachment(a: Attachment) { db?.saveAttachment(a.copy(deleted = true, updated = System.currentTimeMillis())); changed() }
+
     fun deleteForever(id: String) {
+        attachments.filter { it.noteId == id }.forEach { db?.saveAttachment(it.copy(deleted = true, updated = System.currentTimeMillis())) }
         db?.deleteNote(id)
         changed()
     }
 
     fun emptyTrash() {
-        notes.filter { it.trashedAt != null }.forEach { db?.deleteNote(it.id) }
+        notes.filter { it.trashedAt != null }.forEach { n ->
+            attachments.filter { it.noteId == n.id }.forEach { db?.saveAttachment(it.copy(deleted = true, updated = System.currentTimeMillis())) }
+            db?.deleteNote(n.id)
+        }
         changed()
     }
 

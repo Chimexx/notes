@@ -63,8 +63,10 @@ object Sync {
     private val mutex = Mutex()
     private val kicks = Channel<Unit>(Channel.CONFLATED)
     private lateinit var prefs: android.content.SharedPreferences
+    lateinit var appCtx: Context
 
     fun init(ctx: Context) {
+        appCtx = ctx.applicationContext
         prefs = ctx.applicationContext.getSharedPreferences("sync", Context.MODE_PRIVATE)
         signedIn = prefs.getBoolean("signed_in", false)
         email = prefs.getString("email", null)
@@ -188,7 +190,74 @@ object Sync {
         }
         // 5. notebooks
         syncNotebooks(api, folder, byName["notebooks.json"])
+        syncAttachments(api, folder, byName)
         Store.reload()
+    }
+
+    /** The full file of a picture or PDF that so far only has its thumbnail on this device. */
+    suspend fun fetchFull(a: Attachment): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val t = GoogleAuth.token(appCtx) as? TokenResult.Ok ?: return@withContext false
+            val api = DriveApi(t.token)
+            val folder = prefs.getString("folder", null) ?: return@withContext false
+            val rf = api.list(folder).firstOrNull { it.name == Attach.remoteFull(a) } ?: return@withContext false
+            Attach.fullFile(appCtx, a).writeBytes(api.downloadBytes(rf.id))
+            true
+        } catch (e: Exception) { false }
+    }
+
+    private fun syncAttachments(api: DriveApi, folder: String, byName: Map<String, DriveApi.RFile>) {
+        val db = Store.database()
+        val index = byName["attachments.json"]
+        val local = db.attachments(true).associateBy { it.id }
+        val remoteRows = HashMap<String, Attachment>()
+        if (index != null) {
+            val arr = JSONArray(api.download(index.id))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                remoteRows[o.getString("id")] = Attachment(
+                    o.getString("id"), o.getString("noteId"), o.getString("blob"), o.getString("name"), o.getString("mime"),
+                    o.getLong("size"), o.optInt("pages"), o.optInt("w"), o.optInt("h"), o.getString("ext"), o.getLong("updated"),
+                    o.optBoolean("deleted"), o.optString("ocr", ""),
+                )
+            }
+        }
+        val merged = HashMap<String, Attachment>(local)
+        for ((id, r) in remoteRows) {
+            val l = merged[id]
+            if (l == null || r.updated > l.updated) merged[id] = r
+            else if (l.ocr.isEmpty() && r.ocr.isNotEmpty() && r.blob == l.blob) merged[id] = l.copy(ocr = r.ocr)
+        }
+        for ((id, r) in merged) if (local[id] != r) db.saveAttachment(r)
+
+        val live = merged.values.filter { !it.deleted }
+        val sent = HashSet<String>()
+        for (a in live) {
+            val full = Attach.fullFile(appCtx, a)
+            val th = Attach.thumbFile(appCtx, a)
+            val fullName = Attach.remoteFull(a)
+            val thName = Attach.remoteThumb(a)
+            if (full.exists() && byName[fullName] == null && sent.add(fullName)) api.createBytes(folder, fullName, full.readBytes(), a.mime)
+            if (th.exists() && byName[thName] == null && sent.add(thName)) api.createBytes(folder, thName, th.readBytes(), "image/jpeg")
+            if (!th.exists()) byName[thName]?.let { th.writeBytes(api.downloadBytes(it.id)) }
+        }
+        // Files nobody refers to any more are removed from Drive and from this device.
+        val liveBlobs = live.map { it.blob }.toSet()
+        for (a in merged.values.filter { it.deleted && it.blob !in liveBlobs }) {
+            byName[Attach.remoteFull(a)]?.let { api.delete(it.id) }
+            byName[Attach.remoteThumb(a)]?.let { api.delete(it.id) }
+            Attach.fullFile(appCtx, a).delete(); Attach.thumbFile(appCtx, a).delete()
+        }
+        if (merged != remoteRows) {
+            val arr = JSONArray()
+            merged.values.sortedBy { it.id }.forEach {
+                arr.put(JSONObject().put("id", it.id).put("noteId", it.noteId).put("blob", it.blob).put("name", it.name).put("mime", it.mime)
+                    .put("size", it.size).put("pages", it.pages).put("w", it.w).put("h", it.h).put("ext", it.ext)
+                    .put("updated", it.updated).put("deleted", it.deleted).put("ocr", it.ocr))
+            }
+            if (index != null) api.update(index.id, index.name, arr.toString(), "application/json")
+            else api.create(folder, "attachments.json", arr.toString(), "application/json")
+        }
     }
 
     private fun syncNotebooks(api: DriveApi, folder: String, file: DriveApi.RFile?) {
