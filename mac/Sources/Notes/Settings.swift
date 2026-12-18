@@ -49,3 +49,43 @@ struct SettingsSheet: View {
         .padding(24).frame(width: 380)
     }
 }
+
+
+enum SortMode: Int, CaseIterable, Identifiable {
+    case modifiedNew, modifiedOld, createdNew, createdOld, titleAZ, titleZA
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .modifiedNew: return "Date modified, newest first"
+        case .modifiedOld: return "Date modified, oldest first"
+        case .createdNew: return "Date created, newest first"
+        case .createdOld: return "Date created, oldest first"
+        case .titleAZ: return "Title, A to Z"
+        case .titleZA: return "Title, Z to A"
+        }
+    }
+    var byTitle: Bool { self == .titleAZ || self == .titleZA }
+    var created: Bool { self == .createdNew || self == .createdOld }
+    var ascending: Bool { self == .modifiedOld || self == .createdOld || self == .titleAZ }
+    func key(_ n: Note) -> Int64 { created ? n.createdAt : n.updatedAt }
+    func sorted(_ notes: [Note]) -> [Note] {
+        notes.sorted { a, b in
+            if byTitle {
+                let x = a.title.isEmpty ? "Untitled" : a.title, y = b.title.isEmpty ? "Untitled" : b.title
+                let r = x.localizedCaseInsensitiveCompare(y)
+                if r == .orderedSame { return a.id < b.id }
+                return ascending ? r == .orderedAscending : r == .orderedDescending
+            }
+            let x = key(a), y = key(b)
+            if x == y { return a.id < b.id }
+            return ascending ? x < y : x > y
+        }
+    }
+    func group(_ n: Note) -> String {
+        if byTitle {
+            guard let c = n.title.first(where: { $0.isLetter || $0.isNumber }) else { return "#" }
+            return c.isNumber ? "#" : String(c).uppercased()
+        }
+        return monthTitleFor(key(n))
+    }
+}

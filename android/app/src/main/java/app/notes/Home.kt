@@ -122,7 +122,12 @@ private fun monthTitle(ms: Long): String {
     return if (c.get(Calendar.YEAR) == now.get(Calendar.YEAR)) month else "$month ${c.get(Calendar.YEAR)}"
 }
 
-private fun buildEntries(notes: List<Note>): List<Entry> {
+private fun letterTitle(n: Note): String {
+    val c = n.title.trim().firstOrNull { it.isLetterOrDigit() } ?: return "#"
+    return if (c.isDigit()) "#" else c.uppercaseChar().toString()
+}
+
+private fun buildEntries(notes: List<Note>, sort: NoteSort): List<Entry> {
     val out = ArrayList<Entry>()
     var index = 0
     fun add(title: String, list: List<Note>) {
@@ -132,7 +137,7 @@ private fun buildEntries(notes: List<Note>): List<Entry> {
     }
     add("Favorites", notes.filter { it.favorite })
     add("Quick notes", notes.filter { it.quick })
-    notes.filter { !it.favorite && !it.quick }.groupBy { monthTitle(it.updatedAt) }.forEach { (m, l) -> add(m, l) }
+    notes.filter { !it.favorite && !it.quick }.groupBy { if (sort.byTitle) letterTitle(it) else monthTitle(sort.key(it)) }.forEach { (m, l) -> add(m, l) }
     return out
 }
 
@@ -149,6 +154,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     var selected by remember { mutableStateOf(setOf<String>()) }
     var moving by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showSort by remember { mutableStateOf(false) }
     var dragNote by remember { mutableStateOf<String?>(null) }
     var dragFolder by remember { mutableStateOf<String?>(null) }
     var dragPos by remember { mutableStateOf(Offset.Zero) }
@@ -197,7 +203,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 
     val notes = Store.notes
         .filter { inSection(it, section) && (colorFilter == 0 || it.label == colorFilter) }
-        .sortedByDescending { it.updatedAt }
+        .let { SortState.mode.sort(it) }
     fun count(s: String) = Store.notes.count { inSection(it, s) }
 
     val heading = when {
@@ -214,7 +220,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val stamp = "$section/$colorFilter"
-    val entries = buildEntries(notes)
+    val entries = buildEntries(notes, SortState.mode)
 
     Box(Modifier.fillMaxSize().background(pal.screen)) {
         Box(Modifier.fillMaxSize().blur(blurRadius)) {
@@ -235,13 +241,19 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                             Radio(everything, 22.dp)
                             Text("All", color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         }
-                    } else Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    } else Box(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(title, fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold, color = pal.text, textAlign = TextAlign.Center)
                         val nbs = Store.notebooks.size
                         val sub = (if (section == "all" && colorFilter == 0) "$nbs ${if (nbs == 1) "folder" else "folders"} · " else "") +
                             "${notes.size} ${if (notes.size == 1) "note" else "notes"}"
                         Text(sub, color = pal.muted, fontSize = 15.sp,
                             modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Box(
+                        Modifier.align(Alignment.TopEnd).padding(top = 26.dp).size(40.dp).glass(CircleShape, pal)
+                            .clickable { showSort = true },
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph(G.Sort, pal.text, 20.dp, false) }
                     }
                 }
                 stickyHeader {
@@ -481,6 +493,19 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GhostPill("Cancel", pal) { mergeAsk = null }
                     PrimaryPill("Merge", { Store.mergeNotebook(from, to); if (section == "nb:$from") section = "all"; mergeAsk = null; note = "Merged into $b" })
+                }
+            }
+        }
+        if (showSort) GlassSheet(pal, onDismiss = { showSort = false }) {
+            SheetTitle("Sort notes", pal)
+            NoteSort.values().forEach { m ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { SortState.set(m); showSort = false }
+                        .padding(horizontal = 6.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Radio(SortState.mode == m, 22.dp)
+                    Text(m.label, color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }

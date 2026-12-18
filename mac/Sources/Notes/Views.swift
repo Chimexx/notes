@@ -44,6 +44,8 @@ private let monthYearFormat: DateFormatter = {
 
 func dateText(_ ms: Int64) -> String { shortDate.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)) }
 
+func monthTitleFor(_ ms: Int64) -> String { monthTitle(ms) }
+
 private func monthTitle(_ ms: Int64) -> String {
     let d = Date(timeIntervalSince1970: Double(ms) / 1000)
     let sameYear = Calendar.current.component(.year, from: d) == Calendar.current.component(.year, from: Date())
@@ -508,6 +510,7 @@ struct Library: View {
     let open: (String) -> Void
     var pickNotebook: (String) -> Void = { _ in }
     @Local private var colorFilter = 0
+    @AppStorage("sortMode") private var sortRaw = 0
     @Local private var query = ""
     @Local private var selecting = false
     @Local private var selected: Set<String> = []
@@ -566,15 +569,15 @@ struct Library: View {
     }
 
     var body: some View {
-        let notes = visibleNotes(store, section, colorFilter: colorFilter, query: query)
-            .sorted { $0.updatedAt > $1.updatedAt }
+        let sort = SortMode(rawValue: sortRaw) ?? .modifiedNew
+        let notes = sort.sorted(visibleNotes(store, section, colorFilter: colorFilter, query: query))
         let showTop = section == .all && query.isEmpty
         let favorites = showTop ? notes.filter { $0.favorite } : []
         let quick = showTop ? notes.filter { $0.quick && !$0.favorite } : []
         let rest = notes.filter { n in !(showTop && (n.favorite || n.quick)) }
         var months: [(String, [Note])] = []
         for n in rest {
-            let t = monthTitle(n.updatedAt)
+            let t = sort.group(n)
             if let last = months.last, last.0 == t { months[months.count - 1].1.append(n) } else { months.append((t, [n])) }
         }
 
@@ -600,6 +603,20 @@ struct Library: View {
                 }
                 .buttonStyle(PressStyle())
                 .help(selecting ? "Done selecting" : "Select notes")
+                Menu {
+                    ForEach(SortMode.allCases) { m in
+                        Button(action: { sortRaw = m.rawValue }) {
+                            if m.rawValue == sortRaw { Label(m.label, systemImage: "checkmark") } else { Text(m.label) }
+                        }
+                    }
+                } label: {
+                    Glyph(g: .sort, size: 19, color: Palette.ink)
+                        .frame(width: 36, height: 36)
+                        .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Sort notes")
                 if section != .trash { NewNoteButton(action: create) }
             }
             .padding(.top, 34)
@@ -801,47 +818,6 @@ private struct SlimAction: View {
         let tint: Color = disabled ? Mac.muted : (danger ? Color(hex: 0xE5534B) : Palette.ink)
         Button(action: action) { SlimLabel(g: g, title: title, tint: tint) }
             .buttonStyle(PressStyle()).disabled(disabled)
-    }
-}
-
-private struct SelectButton: View {
-    let title: String
-    let action: () -> Void
-    @Local private var hover = false
-
-    var body: some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
-                .padding(.horizontal, 14).frame(height: 36)
-                .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .onHover { hover = $0 }
-    }
-}
-
-private struct BarAction: View {
-    let g: G
-    let title: String
-    var danger = false
-    var disabled = false
-    let action: () -> Void
-    @Local private var hover = false
-
-    var body: some View {
-        let tint: Color = disabled ? Mac.muted : (danger ? Color(hex: 0xE5534B) : Palette.ink)
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Glyph(g: g, size: 19, color: tint, active: hover && !disabled)
-                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
-            }
-            .padding(.horizontal, 12).frame(height: 40)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressStyle())
-        .disabled(disabled)
-        .onHover { hover = $0 }
     }
 }
 
