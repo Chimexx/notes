@@ -337,12 +337,12 @@ struct NoteTile: View {
     var body: some View {
         let paper = Palette.paper[note.paper % Palette.paper.count]
         let labelled = note.label > 0
-        let fold: CGFloat = labelled ? (hover ? 36 : 26) : (hover ? 24 : 0)
+        let fold: CGFloat = hover ? 36 : 26
         Button(action: action) {
             VStack(spacing: 8) {
                 ZStack(alignment: .topLeading) {
                     FoldShape(cut: fold).fill(paper)
-                    if labelled || fold > 0 {
+                    if true {
                         FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : Color.black.opacity(0.13))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
@@ -352,7 +352,7 @@ struct NoteTile: View {
                         .foregroundStyle(Palette.cardText)
                         .multilineTextAlignment(.leading)
                         .padding(.leading, 12).padding(.top, 12).padding(.bottom, 10)
-                        .padding(.trailing, labelled ? 30 : 12)
+                        .padding(.trailing, 30)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .clipped()
                 }
