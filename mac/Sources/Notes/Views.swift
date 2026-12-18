@@ -718,7 +718,7 @@ struct EditorView: View {
                     IconButton(g: .undo, tint: Palette.paperInk, help: "Undo") { actions.undo() }
                     IconButton(g: .redo, tint: Palette.paperInk, help: "Redo") { actions.redo() }
                 }
-                .padding(.horizontal, 22).padding(.top, 26)
+                .padding(.leading, 22).padding(.trailing, 56).padding(.top, 26)
                 TextField("Title", text: $title)
                     .textFieldStyle(.plain)
                     .font(.system(size: 32, weight: .bold))
@@ -729,7 +729,7 @@ struct EditorView: View {
             }
             .environment(\.colorScheme, .light)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(paper)
+            .background(FoldShape(cut: (n?.label ?? 0) > 0 ? 44 : 0, radius: 0).fill(paper))
             .overlay(alignment: .topTrailing) {
                 if let l = n?.label, l > 0 {
                     FlapShape(size: 44).fill(Palette.labels[l - 1])
