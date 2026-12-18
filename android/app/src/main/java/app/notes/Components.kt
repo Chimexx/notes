@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 
@@ -34,6 +35,21 @@ fun Modifier.glass(shape: Shape, pal: Pal, fill: Color = pal.glass, elevation: D
     this.shadow(elevation, shape, ambientColor = pal.shadow, spotColor = pal.shadow)
         .clip(shape)
         .background(fill, shape)
+        .border(1.dp, pal.glassBorder, shape)
+
+/** Like [glass], but the panel blurs whatever scrolls underneath it. */
+fun Modifier.frosted(shape: Shape, pal: Pal, haze: dev.chrisbanes.haze.HazeState, elevation: Dp = 14.dp): Modifier =
+    this.shadow(elevation, shape, ambientColor = pal.shadow, spotColor = pal.shadow)
+        .clip(shape)
+        .hazeEffect(
+            state = haze,
+            style = dev.chrisbanes.haze.HazeStyle(
+                backgroundColor = pal.screen,
+                tints = listOf(dev.chrisbanes.haze.HazeTint(pal.glass.copy(alpha = pal.glass.alpha * 0.75f))),
+                blurRadius = 22.dp,
+                noiseFactor = 0f,
+            ),
+        )
         .border(1.dp, pal.glassBorder, shape)
 
 /** Press feedback from the design: everything shrinks to 94% while it is held. */

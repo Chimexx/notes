@@ -123,8 +123,8 @@ struct FolderCard: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(count)").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.8))
-                    Text(nb.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                    Text("\(count)").font(.system(size: 10, weight: .medium)).foregroundStyle(Color.white.opacity(0.8))
+                    Text(nb.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                 }
                 .padding(.horizontal, 10)
                 .frame(width: 92, height: 44, alignment: .leading)

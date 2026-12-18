@@ -530,6 +530,7 @@ struct Library: View {
     @Local private var mergeFrom: String? = nil
     @Local private var selectedFolders: Set<String> = []
     @Local private var confirmFolderDelete = false
+    @Local private var newFolderForSelection = false
     @Local private var mergeTo: String? = nil
     @Local private var showDetails = false
 
@@ -706,6 +707,12 @@ struct Library: View {
         } message: {
             Text("You can bring \(selected.count == 1 ? "it" : "them") back from Trash.")
         }
+        .sheet(isPresented: $newFolderForSelection) {
+            NewNotebookSheet { name in
+                if let name = name, !name.trimmingCharacters(in: .whitespaces).isEmpty { move(to: store.addNotebook(name)) }
+                newFolderForSelection = false
+            }
+        }
         .alert("Merge \(store.notebooks.first { $0.id == mergeFrom }?.name ?? "") into \(store.notebooks.first { $0.id == mergeTo }?.name ?? "")?",
                isPresented: Binding(get: { mergeFrom != nil }, set: { if !$0 { mergeFrom = nil; mergeTo = nil } })) {
             Button("Merge") { if let f = mergeFrom, let t = mergeTo { store.mergeNotebook(f, into: t) }; mergeFrom = nil; mergeTo = nil }
@@ -840,6 +847,8 @@ struct Library: View {
                 SlimAction(g: .trash, title: "Delete forever", danger: true, disabled: none) { confirmForever = true }
             } else {
                 Menu {
+                    Button("New folder\u{2026}") { newFolderForSelection = true }
+                    Divider()
                     Button("No folder") { move(to: nil) }
                     ForEach(store.notebooks) { nb in Button(nb.name) { move(to: nb.id) } }
                 } label: { SlimLabel(g: .folder, title: "Move", tint: none ? Mac.muted : Palette.ink) }

@@ -376,9 +376,11 @@ object Store {
         changed()
     }
 
-    fun addNotebook(name: String) {
-        db?.saveNotebook(Notebook(UUID.randomUUID().toString(), name.trim(), false, kotlin.random.Random.nextInt(6)))
+    fun addNotebook(name: String): String {
+        val id = UUID.randomUUID().toString()
+        db?.saveNotebook(Notebook(id, name.trim(), false, kotlin.random.Random.nextInt(6)))
         changed()
+        return id
     }
 
     fun renameNotebook(id: String, name: String) {

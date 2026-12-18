@@ -64,9 +64,12 @@ final class Store: ObservableObject {
     func attachments(of id: String) -> [Attachment] { attachments.filter { $0.noteId == id } }
     func saveAttachment(_ a: Attachment) { db.saveAttachment(a); reload(); SyncEngine.shared.kick() }
     func removeAttachment(_ a: Attachment) { var b = a; b.deleted = true; b.updated = nowMs(); saveAttachment(b) }
-    func addNotebook(_ name: String) {
-        db.saveNotebook(Notebook(id: UUID().uuidString, name: name.trimmingCharacters(in: .whitespaces), color: Int.random(in: 0..<6)))
+    @discardableResult
+    func addNotebook(_ name: String) -> String {
+        let id = UUID().uuidString
+        db.saveNotebook(Notebook(id: id, name: name.trimmingCharacters(in: .whitespaces), color: Int.random(in: 0..<6)))
         changed()
+        return id
     }
     /// Moves every note of one notebook into another, then removes the first.
     func mergeNotebook(_ from: String, into to: String) {

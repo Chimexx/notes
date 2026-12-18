@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -182,22 +183,46 @@ fun ConfirmSheet(pal: Pal, title: String, body: String, action: String, onConfir
 
 @Composable
 fun MoveSheet(pal: Pal, onClose: () -> Unit, onPick: (String?) -> Unit) {
+    var creating by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
     GlassSheet(pal, onClose) {
-        SheetTitle("Move to folder", pal)
+        SheetTitle(if (creating) "New folder" else "Move to folder", pal)
+        if (creating) {
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(pal.btnSoft).padding(16.dp)) {
+                BasicTextField(
+                    value = name, onValueChange = { name = it }, singleLine = true,
+                    textStyle = TextStyle(color = pal.text, fontSize = 18.sp), cursorBrush = SolidColor(NotesBlue),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    decorationBox = { inner ->
+                        if (name.isEmpty()) Text("Folder name", color = pal.muted, fontSize = 18.sp)
+                        inner()
+                    },
+                )
+            }
+            LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PrimaryPill("Create and move", enabled = name.isNotBlank(), onClick = { onPick(Store.addNotebook(name)) })
+                GhostPill("Back", pal) { creating = false; name = "" }
+            }
+            return@GlassSheet
+        }
         @Composable
-        fun row(label: String, id: String?, tint: Color) {
+        fun row(label: String, id: String?, tint: Color, g: G = G.Folder, onClick: () -> Unit = { onPick(id) }) {
             val src = remember { MutableInteractionSource() }
             Row(
                 Modifier.fillMaxWidth().pressScale(src).clip(RoundedCornerShape(14.dp))
-                    .clickable(interactionSource = src, indication = null) { onPick(id) }
+                    .clickable(interactionSource = src, indication = null, onClick = onClick)
                     .padding(vertical = 12.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(G.Folder, tint, 21.dp)
+                Glyph(g, tint, 21.dp)
                 Spacer(Modifier.width(16.dp))
                 Text(label, color = pal.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
             }
         }
+        row("New folder", null, NotesBlue, G.Plus) { creating = true }
         row("No folder", null, pal.muted)
         Store.notebooks.forEach { row(it.name, it.id, folderColor(it)) }
     }

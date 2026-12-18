@@ -43,6 +43,10 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.unit.Dp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -218,8 +222,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     val title = if (colorFilter != 0 && section == "all") listOf("Red", "Orange", "Yellow", "Green", "Blue", "Purple")[colorFilter - 1] + " notes" else heading
 
     val listState = rememberLazyListState()
+    val haze = remember { HazeState() }
     val stuck by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex >= 1 } }
-    val blurRadius by animateDpAsState(if (menu || manage || editNotebook != null) 18.dp else 0.dp, tween(240), label = "blur")
+    val blurRadius by animateDpAsState(if (menu || manage || editNotebook != null) 10.dp else 0.dp, tween(240), label = "blur")
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val stuckGap by animateDpAsState(if (stuck) top + 8.dp else 0.dp, tween(160), label = "stuckGap")
@@ -234,7 +239,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item {
-                    if (selectMode) Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Both headings share one height, so entering select mode does not shift the notes.
+                    androidx.compose.animation.Crossfade(selectMode, Modifier.fillMaxWidth().height(108.dp), animationSpec = tween(180), label = "head") { picking ->
+                    if (picking) Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(if (selected.isEmpty()) "Select notes" else "${selected.size} selected", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, color = pal.text)
                         val everything = notes.isNotEmpty() && selected.size == notes.size
                         Row(
@@ -259,20 +266,23 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         contentAlignment = Alignment.Center,
                     ) { Glyph(G.Sort, pal.text, 20.dp, false) }
                     }
+                    }
                 }
                 stickyHeader {
                     Box(Modifier.padding(top = stuckGap)) {
-                        FilterPill(pal, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
+                        FilterPill(pal, haze, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
                     }
                 }
                 if (section == "all" && colorFilter == 0 && Store.notebooks.isNotEmpty()) item {
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().hazeSource(haze)) {
+                    val folderW = (maxWidth - 30.dp) / 4
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
                     ) {
                         Store.notebooks.forEach { nb ->
                             FolderCard(
-                                nb, count("nb:${nb.id}"),
+                                nb, count("nb:${nb.id}"), width = folderW,
                                 highlight = (dragNote != null || (dragFolder != null && dragFolder != nb.id)) && folderAt() == nb.id,
                                 ghost = dragFolder == nb.id,
                                 onBounds = { folderRects[nb.id] = it },
@@ -292,6 +302,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                             }
                         }
                     }
+                    }
                 }
                 if (entries.isEmpty()) {
                     item {
@@ -308,9 +319,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 items(entries) { e ->
                     when (e) {
                         is Entry.Heading -> Text(e.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = pal.text,
-                            modifier = Modifier.padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp))
+                            modifier = Modifier.fillMaxWidth().hazeSource(haze).padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp))
                         is Entry.Cards -> Row(
-                            Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                            Modifier.fillMaxWidth().hazeSource(haze).padding(bottom = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             e.notes.forEachIndexed { i, n ->
@@ -340,12 +351,16 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 }
             }
 
-            if (selectMode) {
+            AnimatedVisibility(
+                selectMode, Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(180)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 3 },
+                exit = fadeOut(tween(140)) + androidx.compose.animation.slideOutVertically(tween(180)) { it / 3 },
+            ) {
                 val has = selected.isNotEmpty()
                 val allLocked = has && picked().all { it.locked }
                 Row(
                     Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom + 16.dp)
-                        .fillMaxWidth().height(56.dp).glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 6.dp),
+                        .fillMaxWidth().height(56.dp).frosted(RoundedCornerShape(28.dp), pal, haze).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BarAction(G.Folder, "Move", pal, has) { moving = true }
@@ -354,14 +369,19 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     BarAction(G.Trash, "Delete", pal, has, danger = true) { confirmDelete = true }
                     BarAction(G.More, "More", pal, has) { showMore = true }
                 }
-            } else {
+            }
+            AnimatedVisibility(
+                !selectMode, Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(tween(180)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 3 },
+                exit = fadeOut(tween(140)) + androidx.compose.animation.slideOutVertically(tween(180)) { it / 3 },
+            ) {
             Row(
-                Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom + 18.dp),
+                Modifier.padding(start = 14.dp, end = 14.dp, bottom = bottom + 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 val searchSource = remember { MutableInteractionSource() }
                 Row(
-                    Modifier.weight(1f).height(56.dp).pressScale(searchSource).glass(RoundedCornerShape(28.dp), pal)
+                    Modifier.weight(1f).height(56.dp).pressScale(searchSource).frosted(RoundedCornerShape(28.dp), pal, haze)
                         .clickable(interactionSource = searchSource, indication = null, onClick = onSearch)
                         .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -540,10 +560,10 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 // ---------- the sticky glass pill: menu button, All, six colour dots ----------
 
 @Composable
-private fun FilterPill(pal: Pal, filter: Int, onMenu: () -> Unit, onPick: (Int) -> Unit) {
+private fun FilterPill(pal: Pal, haze: HazeState, filter: Int, onMenu: () -> Unit, onPick: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)
-            .glass(RoundedCornerShape(26.dp), pal)
+            .frosted(RoundedCornerShape(26.dp), pal, haze)
             .padding(horizontal = 6.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -664,7 +684,11 @@ fun NoteTile(
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(G.Lock, if (pal.dark) Color(0xFFB9C1CE) else CardInk, 30.dp, pressed) }
                 }
             }
-            if (selectMode) Box(Modifier.padding(8.dp)) { Radio(isSelected, 22.dp) }
+            AnimatedVisibility(
+                selectMode, Modifier.padding(8.dp),
+                enter = androidx.compose.animation.scaleIn(tween(170), initialScale = 0.6f) + fadeIn(tween(170)),
+                exit = androidx.compose.animation.scaleOut(tween(130), targetScale = 0.6f) + fadeOut(tween(130)),
+            ) { Radio(isSelected, 22.dp) }
             if (hasFold) {
                 Box(
                     Modifier.fillMaxSize().drawBehind {
@@ -812,7 +836,7 @@ fun folderColor(nb: Notebook): Color =
 /** A notebook drawn as a folder: coloured back, papers sticking out, and a blue frosted front with the count and name. */
 @Composable
 fun FolderCard(
-    nb: Notebook, count: Int, highlight: Boolean = false, ghost: Boolean = false,
+    nb: Notebook, count: Int, width: Dp = 80.dp, highlight: Boolean = false, ghost: Boolean = false,
     onBounds: (Rect) -> Unit = {},
     onDragStart: (Offset) -> Unit = {}, onDrag: (Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
     onClick: () -> Unit = {},
@@ -827,7 +851,7 @@ fun FolderCard(
     val dragCb by rememberUpdatedState(onDrag)
     val endCb by rememberUpdatedState(onDragEnd)
     Box(
-        Modifier.width(92.dp).height(80.dp)
+        Modifier.width(width).height(width * 0.86f)
             .graphicsLayer { alpha = if (ghost) 0.35f else 1f }
             .onGloballyPositioned { origin = it.positionInRoot(); onBounds(it.boundsInRoot()) }
             .pointerInput(Unit) {
@@ -859,10 +883,14 @@ fun FolderCard(
             }
             if (highlight) drawRoundRect(Color.White, size = Size(w, h), cornerRadius = CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
         }
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(44.dp).padding(horizontal = 10.dp), verticalArrangement = Arrangement.Center) {
-            Text("$count", color = Color(0xCCFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Text(nb.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        // Sits in the middle of the blue front panel, which covers the lower 58%.
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.58f).padding(horizontal = 8.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("$count", color = Color(0xCCFFFFFF), fontSize = 10.sp, lineHeight = 12.sp, fontWeight = FontWeight.Medium)
+            Text(nb.name, color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (nb.locked) Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)) { Glyph(G.Lock, Color(0xE6FFFFFF), 14.dp, false) }
+        if (nb.locked) Box(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 6.dp)) { Glyph(G.Lock, Color(0xE6FFFFFF), 12.dp, false) }
     }
 }

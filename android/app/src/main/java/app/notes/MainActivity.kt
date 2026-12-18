@@ -91,7 +91,7 @@ class MainActivity : FragmentActivity() {
                     LocalTextSelectionColors provides TextSelectionColors(NotesBlue, NotesBlue.copy(alpha = 0.3f)),
                 ) {
                     val blur by androidx.compose.animation.core.animateDpAsState(
-                        if (Overlay.blurState.intValue > Overlay.softState.intValue) 22.dp else if (Overlay.blurState.intValue > 0) 7.dp else 0.dp, androidx.compose.animation.core.tween(240), label = "blur")
+                        if (Overlay.blurState.intValue > Overlay.softState.intValue) 10.dp else if (Overlay.blurState.intValue > 0) 4.dp else 0.dp, androidx.compose.animation.core.tween(240), label = "blur")
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().blur(blur)) { NotesApp() }
                         Overlay.layers.values.toList().forEach { it() }
