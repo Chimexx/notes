@@ -603,20 +603,7 @@ struct Library: View {
                 }
                 .buttonStyle(PressStyle())
                 .help(selecting ? "Done selecting" : "Select notes")
-                Menu {
-                    ForEach(SortMode.allCases) { m in
-                        Button(action: { sortRaw = m.rawValue }) {
-                            if m.rawValue == sortRaw { Label(m.label, systemImage: "checkmark") } else { Text(m.label) }
-                        }
-                    }
-                } label: {
-                    Glyph(g: .sort, size: 19, color: Palette.ink)
-                        .frame(width: 36, height: 36)
-                        .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .contentShape(Rectangle())
-                }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Sort notes")
+                SortButton(sortRaw: $sortRaw)
                 if section != .trash { NewNoteButton(action: create) }
             }
             .padding(.top, 34)
@@ -624,10 +611,12 @@ struct Library: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
-                    if section == .all && query.isEmpty && colorFilter == 0 && !selecting && !store.notebooks.isEmpty {
+                    if section == .all && query.isEmpty && colorFilter == 0 && !store.notebooks.isEmpty {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 92, maximum: 92), spacing: 14, alignment: .leading)], alignment: .leading, spacing: 14) {
                             ForEach(store.notebooks) { nb in
-                                FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) }) { pickNotebook(nb.id) }
+                                FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) }) {
+                                    if selecting && !selected.isEmpty { move(to: nb.id) } else { pickNotebook(nb.id) }
+                                }
                             }
                         }
                         .padding(.vertical, 6).padding(.horizontal, 2)
@@ -827,16 +816,48 @@ private struct NewNoteButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Glyph(g: .pen, size: 18, color: .white, active: hover)
-                Text("New note").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-            }
-            .padding(.horizontal, 14).frame(height: 36)
-            .glass(RoundedRectangle(cornerRadius: 12, style: .continuous), tint: Palette.blue)
-            .contentShape(Rectangle())
+            Glyph(g: .plus, size: 20, color: .white, active: hover)
+                .frame(width: 36, height: 36)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.blue))
+                .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
+        .help("New note")
+    }
+}
+
+/// Toolbar button that opens a small list of sort orders.
+private struct SortButton: View {
+    @Binding var sortRaw: Int
+    @Local private var open = false
+
+    var body: some View {
+        Button(action: { open.toggle() }) {
+            Glyph(g: .sort, size: 19, color: Palette.ink)
+                .frame(width: 36, height: 36)
+                .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .help("Sort notes")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(SortMode.allCases) { m in
+                    Button(action: { sortRaw = m.rawValue; open = false }) {
+                        HStack(spacing: 10) {
+                            Radio(on: m.rawValue == sortRaw, size: 16)
+                            Text(m.label).font(.system(size: 13)).foregroundStyle(Palette.ink)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 10).frame(height: 30)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8).frame(width: 260)
+        }
     }
 }
 

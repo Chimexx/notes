@@ -94,20 +94,27 @@ struct FolderCard: View {
 
     var body: some View {
         let tint = folderColor(nb)
-        let lift: CGFloat = 0
         Group {
             ZStack(alignment: .bottomLeading) {
                 ZStack {
                     Rectangle().fill(tint)
                     LinearGradient(colors: [Color.white.opacity(0.2), .clear], startPoint: .top, endPoint: .center)
-                    if count > 0 { GeometryReader { g in
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.8))
-                            .frame(width: g.size.width * 0.5, height: g.size.height * 0.5)
-                            .offset(x: g.size.width * 0.34, y: g.size.height * 0.10 - lift)
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white)
-                            .frame(width: g.size.width * 0.5, height: g.size.height * 0.5)
-                            .offset(x: g.size.width * 0.2, y: g.size.height * 0.15 - lift * 1.4)
-                    } }
+                    if count > 0 {
+                        // Two sheets centred in the folder; they grow a little on hover or while a note is dragged over.
+                        GeometryReader { g in
+                            let w = g.size.width * 0.5, h = g.size.height * 0.5
+                            ZStack(alignment: .topLeading) {
+                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.8))
+                                    .frame(width: w, height: h)
+                                    .offset(x: g.size.width * 0.32, y: g.size.height * 0.21)
+                                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white)
+                                    .frame(width: w, height: h)
+                                    .offset(x: g.size.width * 0.18, y: g.size.height * 0.27)
+                            }
+                            .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                            .scaleEffect(targeted ? 1.14 : (hover ? 1.08 : 1), anchor: .center)
+                        }
+                    }
                     FolderFront()
                         .fill(LinearGradient(colors: [Color(hex: 0x2E7FE3).opacity(0.72), Color(hex: 0x183E78).opacity(0.88)], startPoint: .top, endPoint: .bottom))
                     FolderFront().stroke(Color.white.opacity(0.13), lineWidth: 1)
@@ -126,7 +133,6 @@ struct FolderCard: View {
             }
             .frame(width: 92, height: 84)
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white, lineWidth: targeted ? 2 : 0))
-            .scaleEffect(targeted ? 1.06 : (hover ? 1.03 : 1))
             .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
             .contentShape(Rectangle())
         }

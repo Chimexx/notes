@@ -43,6 +43,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
@@ -264,7 +265,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         FilterPill(pal, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
                     }
                 }
-                if (section == "all" && colorFilter == 0 && !selectMode && Store.notebooks.isNotEmpty()) item {
+                if (section == "all" && colorFilter == 0 && Store.notebooks.isNotEmpty()) item {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
@@ -282,7 +283,13 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                                     if (t != null && t != nb.id) mergeAsk = nb.id to t
                                     dragFolder = null
                                 },
-                            ) { section = "nb:${nb.id}" }
+                            ) {
+                                if (selectMode && selected.isNotEmpty()) {
+                                    selected.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = nb.id)) } }
+                                    note = "Moved to ${nb.name}"
+                                    endSelect()
+                                } else section = "nb:${nb.id}"
+                            }
                         }
                     }
                 }
@@ -811,16 +818,16 @@ fun FolderCard(
 ) {
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
-    val lift by animateFloatAsState(if (pressed || highlight) 1f else 0f, tween(180), label = "lift")
-    val grow by animateFloatAsState(if (highlight) 1.08f else 1f, tween(160), label = "grow")
+    // Only the sheets inside grow: a little on press, more while a note is dragged over the folder.
+    val grow by animateFloatAsState(if (highlight) 1.14f else if (pressed) 1.08f else 1f, tween(170), label = "grow")
     val tint = folderColor(nb)
     var origin by remember { mutableStateOf(Offset.Zero) }
     val startCb by rememberUpdatedState(onDragStart)
     val dragCb by rememberUpdatedState(onDrag)
     val endCb by rememberUpdatedState(onDragEnd)
     Box(
-        Modifier.width(92.dp).height(80.dp).pressScale(src)
-            .graphicsLayer { scaleX = grow; scaleY = grow; alpha = if (ghost) 0.35f else 1f }
+        Modifier.width(92.dp).height(80.dp)
+            .graphicsLayer { alpha = if (ghost) 0.35f else 1f }
             .onGloballyPositioned { origin = it.positionInRoot(); onBounds(it.boundsInRoot()) }
             .pointerInput(Unit) {
                 detectDragGesturesAfterLongPress(
@@ -837,10 +844,9 @@ fun FolderCard(
             clipPath(Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, r, r)) }) {
                 drawRect(tint)
                 drawRect(Brush.verticalGradient(listOf(Color(0x33FFFFFF), Color(0x00FFFFFF)), 0f, h * 0.5f))
-                val up = lift * 4.dp.toPx()
-                if (count > 0) {
-                    drawRoundRect(Color(0xCCFFFFFF), Offset(w * 0.34f, h * 0.10f - up), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
-                    drawRoundRect(Color.White, Offset(w * 0.2f, h * 0.15f - up * 1.4f), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
+                if (count > 0) scale(grow, Offset(w / 2f, h / 2f)) {
+                    drawRoundRect(Color(0xCCFFFFFF), Offset(w * 0.32f, h * 0.21f), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
+                    drawRoundRect(Color.White, Offset(w * 0.18f, h * 0.27f), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
                 }
                 val front = Path().apply {
                     moveTo(0f, h * 0.30f); lineTo(w * 0.40f, h * 0.30f)

@@ -32,7 +32,6 @@ import com.google.android.gms.auth.api.identity.Identity
 import kotlinx.coroutines.launch
 
 val NotesBlue = Color(0xFF257DE0)
-val Ink = Color(0xFF1B1F24)
 
 class MainActivity : FragmentActivity() {
     private val authLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
