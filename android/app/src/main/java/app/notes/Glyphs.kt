@@ -54,6 +54,7 @@ enum class G(val d: String, val move: Move = Move.None, val amount: Float = 0f, 
     Up("M 12 16 V 4.5 M 7.5 9 L 12 4.5 L 16.5 9 M 5 20 h 14", Move.ShiftY, -2f),
     Down("M 12 4 v 11 M 7.5 11 l 4.5 4.5 L 16.5 11 M 5 20 h 14", Move.ShiftY, 2f),
     Clock("M 20.5 12 a 8.5 8.5 0 1 1 -17.0 0 a 8.5 8.5 0 1 1 17.0 0 z M 12 7 v 5.5 l 3.5 2"),
+    Code("M 8 7 l -5 5 l 5 5 M 16 7 l 5 5 l -5 5 M 14 4 l -4 16"),
     Phone("M 8 3 h 8 a 1.5 1.5 0 0 1 1.5 1.5 v 15 a 1.5 1.5 0 0 1 -1.5 1.5 h -8 a 1.5 1.5 0 0 1 -1.5 -1.5 v -15 a 1.5 1.5 0 0 1 1.5 -1.5 z M 11 18 h 2"),
     Laptop("M 5 6 h 14 a 1 1 0 0 1 1 1 v 8 a 1 1 0 0 1 -1 1 h -14 a 1 1 0 0 1 -1 -1 v -8 a 1 1 0 0 1 1 -1 z M 2.5 19 h 19");
 }

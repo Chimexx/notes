@@ -16,6 +16,23 @@ object MdFiles {
         return if (t.isEmpty() || body.trimStart().startsWith("# ")) body else "# $t\n\n$body"
     }
 
+    private var frontTitle: String? = null
+
+    /** Cleans converted Markdown: line endings, front matter, <br> tags and trailing backslashes. */
+    fun tidy(text: String): String {
+        var t = text.replace("\r\n", "\n").trimStart('\uFEFF')
+        frontTitle = null
+        if (t.startsWith("---\n")) {
+            val end = t.indexOf("\n---", 3)
+            if (end > 0) {
+                frontTitle = Regex("(?m)^title:\\s*[\"']?(.+?)[\"']?\\s*$").find(t.substring(0, end))?.groupValues?.get(1)
+                t = t.substring(end + 4).trimStart('\n')
+            }
+        }
+        t = t.replace(Regex("<br\\s*/?>"), "\n").replace(Regex("\\\\\\n"), "\n")
+        return t
+    }
+
     /** Writes every live note as its own .md file into the folder the person picked. Returns how many were written. */
     fun exportAll(ctx: Context, tree: Uri): Int {
         val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
@@ -42,8 +59,8 @@ object MdFiles {
             ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                 if (c.moveToFirst()) name = c.getString(0).substringBeforeLast('.')
             }
-            var title = name
-            var body = text.replace("\r\n", "\n")
+            var body = tidy(text)
+            var title = frontTitle ?: name
             val first = body.lineSequence().firstOrNull()
             if (first != null && first.startsWith("# ")) {
                 title = first.removePrefix("# ").trim()

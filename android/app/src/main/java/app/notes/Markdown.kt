@@ -31,20 +31,43 @@ private val bulletLineRe = Regex("""^(\s*)([-*]) (.*)$""")
 /** Marker characters (#, **, *, `) are hidden everywhere except on the line being edited. */
 private val hidden = SpanStyle(color = Color.Transparent, fontSize = 1.sp)
 
+private val escRe = Regex("""\\([\\`*_{}\[\]()#+\-.!|<>~])""")
+private val linkRe = Regex("""(?<!!)\[([^\]\n]+)]\(([^)\n]+)\)""")
+private val strikeRe = Regex("""~~(.+?)~~""")
+private val fenceRe = Regex("""^\s*```""")
+private val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 15.sp)
+
 class MarkdownTransformation(private val ink: Color, private val accent: Color, private val caretLine: Int = -1) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val s = text.text
         val b = AnnotatedString.Builder(s)
         val dim = ink.copy(alpha = 0.4f)
         var start = 0
+        var inFence = false
         for ((lineNo, line) in s.split("\n").withIndex()) {
             val end = start + line.length
             val away = lineNo != caretLine
-            val h = headingRe.find(line)
-            val t = taskRe.find(line)
-            val bl = bulletRe.find(line)
+            if (fenceRe.containsMatchIn(line)) {
+                inFence = !inFence
+                val tick = line.indexOf("```")
+                b.addStyle(code.copy(color = dim, background = ink.copy(alpha = 0.07f)), start, end)
+                if (away) b.addStyle(hidden, start + tick, start + tick + 3)
+                start = end + 1
+                continue
+            }
+            if (inFence) {
+                b.addStyle(code.copy(background = ink.copy(alpha = 0.07f)), start, end)
+                start = end + 1
+                continue
+            }
+            // Escaped characters (a backslash before punctuation) are plain text, so they are blanked out for matching.
+            val scan = escRe.replace(line) { "  " }
+            if (away) for (m in escRe.findAll(line)) b.addStyle(hidden, start + m.range.first, start + m.range.first + 1)
+            val h = headingRe.find(scan)
+            val t = taskRe.find(scan)
+            val bl = bulletRe.find(scan)
             when {
-                ruleRe.matches(line) -> if (away) b.addStyle(SpanStyle(color = Color.Transparent), start, end) else b.addStyle(SpanStyle(color = dim), start, end)
+                ruleRe.matches(scan) -> if (away) b.addStyle(SpanStyle(color = Color.Transparent), start, end) else b.addStyle(SpanStyle(color = dim), start, end)
                 h != null -> {
                     val size = when (h.groupValues[1].length) { 1 -> 26.sp; 2 -> 22.sp; else -> 19.sp }
                     b.addStyle(SpanStyle(fontSize = size, fontWeight = FontWeight.Bold), start, end)
@@ -58,9 +81,13 @@ class MarkdownTransformation(private val ink: Color, private val accent: Color, 
                     }
                 }
                 bl != null -> b.addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold), start + bl.groupValues[1].length, start + bl.value.length)
-                quoteRe.containsMatchIn(line) -> b.addStyle(SpanStyle(fontStyle = FontStyle.Italic, color = ink.copy(alpha = 0.7f)), start, end)
+                quoteRe.containsMatchIn(scan) -> {
+                    b.addStyle(SpanStyle(fontStyle = FontStyle.Italic, color = ink.copy(alpha = 0.7f)), start, end)
+                    val q = quoteRe.find(scan)!!
+                    if (away) b.addStyle(hidden, start, start + q.value.length)
+                }
             }
-            for (m in boldRe.findAll(line)) {
+            for (m in boldRe.findAll(scan)) {
                 b.addStyle(SpanStyle(fontWeight = FontWeight.Bold), start + m.range.first, start + m.range.last + 1)
                 b.addStyle(SpanStyle(color = dim), start + m.range.first, start + m.range.first + 2)
                 b.addStyle(SpanStyle(color = dim), start + m.range.last - 1, start + m.range.last + 1)
@@ -69,14 +96,29 @@ class MarkdownTransformation(private val ink: Color, private val accent: Color, 
                     b.addStyle(hidden, start + m.range.last - 1, start + m.range.last + 1)
                 }
             }
-            for (m in italicRe.findAll(line)) {
+            for (m in italicRe.findAll(scan)) {
                 b.addStyle(SpanStyle(fontStyle = FontStyle.Italic), start + m.range.first, start + m.range.last + 1)
                 if (away) {
                     b.addStyle(hidden, start + m.range.first, start + m.range.first + 1)
                     b.addStyle(hidden, start + m.range.last, start + m.range.last + 1)
                 }
             }
-            for (m in codeRe.findAll(line)) {
+            for (m in strikeRe.findAll(scan)) {
+                b.addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), start + m.range.first, start + m.range.last + 1)
+                if (away) {
+                    b.addStyle(hidden, start + m.range.first, start + m.range.first + 2)
+                    b.addStyle(hidden, start + m.range.last - 1, start + m.range.last + 1)
+                }
+            }
+            for (m in linkRe.findAll(scan)) {
+                val textEnd = start + m.groups[1]!!.range.last + 1
+                b.addStyle(SpanStyle(color = accent, textDecoration = TextDecoration.Underline), start + m.range.first + 1, textEnd)
+                if (away) {
+                    b.addStyle(hidden, start + m.range.first, start + m.range.first + 1)
+                    b.addStyle(hidden, textEnd, start + m.range.last + 1)
+                }
+            }
+            for (m in codeRe.findAll(scan)) {
                 b.addStyle(
                     SpanStyle(fontFamily = FontFamily.Monospace, background = ink.copy(alpha = 0.08f)),
                     start + m.range.first, start + m.range.last + 1,
@@ -90,18 +132,6 @@ class MarkdownTransformation(private val ink: Color, private val accent: Color, 
         }
         return TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
     }
-}
-
-/** Plain-text preview of Markdown for note cards. */
-fun plainPreview(md: String): String = md.lines().joinToString("\n") { l ->
-    l.replace(Regex("^\\s*[-*] \\[ \\] "), "\u2610 ")
-        .replace(Regex("^\\s*[-*] \\[[xX]\\] "), "\u2611 ")
-        .replace(Regex("^\\s*[-*] "), "\u2022 ")
-        .replace(Regex("^#{1,6}\\s+"), "")
-        .replace(Regex("^>\\s?"), "")
-        .replace("**", "")
-        .replace("`", "")
-        .replace(Regex("\\*(.+?)\\*"), "$1")
 }
 
 fun mdWrap(v: TextFieldValue, marker: String): TextFieldValue {
@@ -161,4 +191,46 @@ fun mdContinueList(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
     } else {
         new.copy(text = new.text.substring(0, c) + next + new.text.substring(c), selection = TextRange(c + next.length))
     }
+}
+
+
+/** Plain-text preview of Markdown for note cards and search results: no markers, escapes or links. */
+fun plainPreview(md: String): String {
+    var inFence = false
+    val out = ArrayList<String>()
+    for (raw in md.lines()) {
+        if (fenceRe.containsMatchIn(raw)) { inFence = !inFence; continue }
+        if (inFence) { out.add(raw); continue }
+        if (ruleRe.matches(raw)) continue
+        var l = escRe.replace(raw) { "\u0001" + it.groupValues[1] }
+        l = l.replace(Regex("^\\s*[-*+] \\[ \\] "), "\u2610 ")
+            .replace(Regex("^\\s*[-*+] \\[[xX]\\] "), "\u2611 ")
+            .replace(Regex("^\\s*[-*+] "), "\u2022 ")
+            .replace(Regex("^#{1,6}\\s+"), "")
+            .replace(Regex("^>\\s?"), "")
+            .replace(Regex("!\\[([^\\]]*)]\\([^)]*\\)"), "$1")
+            .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
+            .replace("**", "").replace("__", "").replace("~~", "").replace("`", "")
+            .replace(Regex("(?<![*\\w])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![*\\w])"), "$1")
+            .replace("\u0001", "")
+        out.add(l)
+    }
+    return out.joinToString("\n")
+}
+
+/** Code button: wraps the selection in backticks, or in a fenced block when it spans lines or the line is empty. */
+fun mdCode(v: TextFieldValue): TextFieldValue {
+    val a = v.selection.min
+    val z = v.selection.max
+    val t = v.text
+    val sel = t.substring(a, z)
+    val lineStart = t.lastIndexOf('\n', a - 1) + 1
+    val lineEnd = t.indexOf('\n', z).let { if (it < 0) t.length else it }
+    val lineEmpty = t.substring(lineStart, lineEnd).isBlank()
+    return if (sel.contains('\n') || (a == z && lineEmpty)) {
+        val before = if (a > 0 && t[a - 1] != '\n') "\n" else ""
+        val open = before + "```\n"
+        val out = t.substring(0, a) + open + sel + (if (sel.isEmpty() || sel.endsWith("\n")) "" else "\n") + "```\n" + t.substring(z)
+        v.copy(text = out, selection = TextRange(a + open.length, a + open.length + sel.length))
+    } else mdWrap(v, "`")
 }

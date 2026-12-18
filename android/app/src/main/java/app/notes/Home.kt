@@ -214,11 +214,13 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         contentAlignment = Alignment.Center,
                     ) { Glyph(G.Close, pal.text, 22.dp, closePressed) }
                     Text(
-                        "${selected.size} selected", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f).clickable(
-                            interactionSource = remember { MutableInteractionSource() }, indication = null,
-                        ) { selected = notes.map { it.id }.toSet() },
+                        "${selected.size} selected", color = pal.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        modifier = Modifier.weight(1f),
                     )
+                    val everything = notes.isNotEmpty() && selected.size == notes.size
+                    SelectAction(G.Check, if (everything) "None" else "All", pal, enabled = notes.isNotEmpty()) {
+                        selected = if (everything) emptySet() else notes.map { it.id }.toSet()
+                    }
                     SelectAction(G.Book, "Move", pal, enabled = selected.isNotEmpty()) { moving = true }
                     SelectAction(G.Trash, "Delete", pal, enabled = selected.isNotEmpty(), danger = true) {
                         selected.forEach { Store.trash(it) }
@@ -371,7 +373,7 @@ fun NoteTile(
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val density = LocalDensity.current
-    val fold by animateFloatAsState(if (pressed) 36f else 26f, tween(220), label = "fold")
+    val fold by animateFloatAsState(if (pressed) 24f else 17f, tween(220), label = "fold")
     val foldPx = with(density) { fold.dp.toPx() }
     val dens = density.density
     val hasFold = n.label > 0
@@ -530,11 +532,11 @@ private fun SelectAction(g: G, label: String, pal: Pal, enabled: Boolean, danger
     Row(
         Modifier.height(44.dp).pressScale(src).clip(RoundedCornerShape(22.dp))
             .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Glyph(g, tint, 21.dp, pressed)
+        Glyph(g, tint, 20.dp, pressed)
         Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }

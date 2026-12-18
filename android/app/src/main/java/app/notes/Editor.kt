@@ -132,6 +132,17 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     }
     BackHandler(enabled = popup.isNotEmpty()) { popup = "" }
 
+    // Private-note check: if the text looks like a password, offer to lock the note. Checked on the phone only.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val askPrefs = remember { ctx.getSharedPreferences("private_check", android.content.Context.MODE_PRIVATE) }
+    var askLock by remember(id) { mutableStateOf(false) }
+    var toast by remember(id) { mutableStateOf("") }
+    LaunchedEffect(body.text) {
+        delay(1500)
+        if (!live.locked && !askPrefs.getBoolean(id, false) && Gate.available() && looksPrivate(body.text)) askLock = true
+    }
+    LaunchedEffect(toast) { if (toast.isNotEmpty()) { delay(2600); toast = "" } }
+
     val nbName = Store.notebooks.firstOrNull { it.id == live.notebookId }?.name ?: "No notebook"
     val date = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(live.updatedAt))
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -211,12 +222,41 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             IconBtn(G.List, CardInk) { change(mdPrefixLine(body, "- "), force = true) }
             TextBtn("H") { change(mdPrefixLine(body, "# "), force = true) }
             TextBtn("B") { change(mdWrap(body, "**"), force = true) }
+            IconBtn(G.Code, CardInk) { change(mdCode(body), force = true) }
             IconBtn(G.Undo, if (undo.isEmpty()) CardInk.copy(alpha = 0.3f) else CardInk) {
                 if (undo.isNotEmpty()) { redo.add(body); body = undo.removeAt(undo.size - 1) }
             }
             IconBtn(G.Redo, if (redo.isEmpty()) CardInk.copy(alpha = 0.3f) else CardInk) {
                 if (redo.isNotEmpty()) { undo.add(body); body = redo.removeAt(redo.size - 1) }
             }
+        }
+
+        if (askLock) GlassSheet(pg, onDismiss = { askLock = false; askPrefs.edit().putBoolean(id, true).apply() }) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0x29257DE0)), contentAlignment = Alignment.Center) { Glyph(G.Lock, NotesBlue, 26.dp) }
+                Text("This looks like a password", color = CardInk, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                Text("Lock the note so it needs your fingerprint or PIN. Its preview is hidden until you choose.", color = EditorMuted, fontSize = 15.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+                val a = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.fillMaxWidth().height(52.dp).pressScale(a).clip(RoundedCornerShape(26.dp)).background(NotesBlue)
+                        .clickable(interactionSource = a, indication = null) { askLock = false; edit { it.copy(locked = true) }; toast = "Locked. Fingerprint or PIN opens it." },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Lock this note", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp) }
+                val b = remember { MutableInteractionSource() }
+                Box(
+                    Modifier.fillMaxWidth().padding(top = 8.dp).height(52.dp).pressScale(b).clip(RoundedCornerShape(26.dp)).background(CardInk.copy(alpha = 0.08f))
+                        .clickable(interactionSource = b, indication = null) { askLock = false; askPrefs.edit().putBoolean(id, true).apply(); toast = "Kept unlocked. Notes won\u2019t ask again." },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Keep it unlocked", color = CardInk, fontWeight = FontWeight.SemiBold, fontSize = 16.sp) }
+                Text("Checked on this phone. Nothing is sent anywhere.", color = EditorMuted, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = toast.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+            enter = fadeIn(tween(200)) + androidx.compose.animation.slideInVertically(tween(240)) { 30 }, exit = fadeOut(tween(160)),
+        ) {
+            Text(toast, color = CardInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.glass(RoundedCornerShape(24.dp), pg).padding(horizontal = 20.dp, vertical = 14.dp))
         }
 
         if (popup.isNotEmpty()) {
@@ -312,3 +352,9 @@ private fun PopupItem(text: String, onClick: () -> Unit) {
         contentAlignment = Alignment.CenterStart,
     ) { Text(text, fontSize = 17.sp, color = CardInk) }
 }
+
+
+private val privateRe = Regex("(?i)\\b(password|passcode|passphrase|pin|cvv|seed phrase|recovery code|api key|secret key)\\b\\s*[:=\\-]\\s*\\S{4,}")
+
+/** True when the text has something like "Password: example-pass-123" in it. */
+fun looksPrivate(text: String): Boolean = privateRe.containsMatchIn(text)
