@@ -124,6 +124,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         val cur = Store.get(id) ?: return
         Store.update(f(cur.copy(title = title, body = body.text)))
     }
+    var toast by remember(id) { mutableStateOf("") }
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/markdown")
     ) { uri ->
@@ -150,7 +151,6 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val askPrefs = remember { ctx.getSharedPreferences("private_check", android.content.Context.MODE_PRIVATE) }
     var askLock by remember(id) { mutableStateOf(false) }
-    var toast by remember(id) { mutableStateOf("") }
     LaunchedEffect(body.text) {
         delay(1500)
         if (!live.locked && !askPrefs.getBoolean(id, false) && Gate.available() && looksPrivate(body.text)) askLock = true
