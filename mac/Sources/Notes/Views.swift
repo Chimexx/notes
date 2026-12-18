@@ -75,26 +75,29 @@ struct ContentView: View {
     @Local private var openId: String? = nil
     @Local private var showSync = false
     @Local private var showNewNotebook = false
+    @Local private var showSettings = false
+    @ObservedObject private var theme = ThemeStore.shared
 
     var body: some View {
         let editing = openId != nil && store.note(openId ?? "") != nil
         HStack(spacing: 0) {
             if editing {
-                Rail(section: $section, openId: $openId, showSync: $showSync)
+                Rail(section: $section, openId: $openId, showSync: $showSync, showSettings: $showSettings)
                 NoteListColumn(store: store, section: section, openId: $openId)
                 EditorView(store: store, id: openId ?? "") { openId = nil }
                     .id(openId ?? "")
             } else {
                 Sidebar(store: store, section: $section, openId: $openId,
-                        showSync: $showSync, showNewNotebook: $showNewNotebook)
+                        showSync: $showSync, showNewNotebook: $showNewNotebook, showSettings: $showSettings)
                 Library(store: store, section: section) { openId = $0 }
             }
         }
-        .background(Mac.screen)
+        .background(AppBackground())
         .ignoresSafeArea()
-        .preferredColorScheme(.light)
+        .preferredColorScheme(theme.scheme)
         .frame(minWidth: 960, minHeight: 600)
         .sheet(isPresented: $showSync) { SyncSheet { showSync = false } }
+        .sheet(isPresented: $showSettings) { SettingsSheet { showSettings = false } }
         .sheet(isPresented: $showNewNotebook) {
             NewNotebookSheet { name in
                 if let name = name { store.addNotebook(name) }
@@ -144,6 +147,7 @@ struct Sidebar: View {
     @Binding var openId: String?
     @Binding var showSync: Bool
     @Binding var showNewNotebook: Bool
+    @Binding var showSettings: Bool
     @ObservedObject private var sync = SyncEngine.shared
 
     private var live: [Note] { store.notes.filter { $0.trashedAt == nil } }
@@ -209,14 +213,16 @@ struct Sidebar: View {
             }
             Spacer(minLength: 8)
             VStack(spacing: 2) {
-                NavRow(g: .up, title: "Import", selected: false, action: importMarkdown)
+                NavRow(g: .down, title: "Import", selected: false, action: importMarkdown)
+                NavRow(g: .gear, title: "Settings", selected: false) { showSettings = true }
                 SyncLine(text: syncLine) { showSync = true }
             }
         }
         .padding(.top, 38).padding(.bottom, 14).padding(.horizontal, 10)
         .frame(width: 236)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Mac.side)
+        .panel()
+        .padding(.leading, 10).padding(.vertical, 10)
     }
 }
 
@@ -247,6 +253,7 @@ struct Rail: View {
     @Binding var section: NavSection
     @Binding var openId: String?
     @Binding var showSync: Bool
+    @Binding var showSettings: Bool
 
     private func pick(_ s: NavSection) { section = s; openId = nil }
 
@@ -257,12 +264,14 @@ struct Rail: View {
             IconButton(g: .bolt, selected: section == .quick ? Mac.selectedRail : nil, help: "Quick notes") { pick(.quick) }
             IconButton(g: .trash, selected: section == .trash ? Mac.selectedRail : nil, help: "Trash") { pick(.trash) }
             Spacer()
+            IconButton(g: .gear, tint: Mac.muted, help: "Settings") { showSettings = true }
             IconButton(g: .sync, tint: Mac.muted, help: "Sync") { showSync = true }
         }
         .padding(.top, 38).padding(.bottom, 14)
         .frame(width: 72)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Mac.side)
+        .panel()
+        .padding(.leading, 10).padding(.vertical, 10)
     }
 }
 
@@ -335,7 +344,7 @@ struct NoteTile: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
                     Text(plainPreview(note.body))
-                        .font(.system(size: 13))
+                        .font(.system(size: 12))
                         .lineSpacing(3)
                         .foregroundStyle(Palette.cardText)
                         .multilineTextAlignment(.leading)
@@ -358,10 +367,12 @@ struct NoteTile: View {
                 }
             }
             .contentShape(Rectangle())
+            .scaleEffect(hover ? 1.04 : 1)
+            .offset(y: hover ? -4 : 0)
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
-        .animation(.spring(response: 0.3, dampingFraction: 0.65), value: hover)
+        .animation(.spring(response: 0.32, dampingFraction: 0.6), value: hover)
     }
 }
 
@@ -455,7 +466,7 @@ struct Library: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(sectionTitle(section, store)).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.ink)
                     Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")")
                         .font(.system(size: 13)).foregroundStyle(Mac.muted)
@@ -466,8 +477,7 @@ struct Library: View {
                     TextField("Search notes", text: $query).textFieldStyle(.plain).font(.system(size: 14))
                 }
                 .padding(.horizontal, 10).frame(width: 230, height: 36)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
+                .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 NewNoteButton(action: create)
             }
             .padding(.top, 34)
@@ -498,7 +508,7 @@ struct Library: View {
                     ForEach(months, id: \.0) { m in
                         VStack(alignment: .leading, spacing: 12) {
                             heading(m.0)
-                            grid(m.1, columns: 6, height: 150)
+                            grid(m.1, columns: 6, height: 128)
                         }
                     }
                 }
@@ -507,7 +517,6 @@ struct Library: View {
         }
         .padding(.horizontal, 30)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Mac.screen)
     }
 }
 
@@ -522,7 +531,7 @@ private struct NewNoteButton: View {
                 Text("New note").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
             }
             .padding(.horizontal, 14).frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.blue))
+            .glass(RoundedRectangle(cornerRadius: 12, style: .continuous), tint: Palette.blue)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -542,7 +551,7 @@ struct NewNotebookSheet: View {
             TextField("Notebook name", text: $name)
                 .textFieldStyle(.plain).font(.system(size: 15))
                 .padding(.horizontal, 12).frame(height: 40)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
                 .onSubmit { create() }
             HStack(spacing: 10) {
@@ -562,7 +571,6 @@ struct NewNotebookSheet: View {
         .foregroundStyle(Palette.ink)
         .padding(22).frame(width: 360)
         .background(Mac.screen)
-        .environment(\.colorScheme, .light)
     }
 
     private func create() {
@@ -598,8 +606,8 @@ struct NoteListColumn: View {
         }
         .frame(width: 272)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Mac.screen)
-        .overlay(alignment: .trailing) { Rectangle().fill(Mac.border).frame(width: 1) }
+        .panel()
+        .padding(.leading, 8).padding(.vertical, 10)
     }
 
     private struct ListRow: View {
@@ -688,7 +696,7 @@ struct EditorView: View {
 
     private func textTool(_ label: String, bold: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label).font(.system(size: 17, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.ink)
+            Text(label).font(.system(size: 17, weight: bold ? .bold : .semibold)).foregroundStyle(Palette.paperInk)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
@@ -700,23 +708,24 @@ struct EditorView: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
-                    IconButton(g: .check, help: "Checklist") { actions.prefix("- [ ] ") }
-                    IconButton(g: .list, help: "List") { actions.prefix("- ") }
+                    IconButton(g: .check, tint: Palette.paperInk, help: "Checklist") { actions.prefix("- [ ] ") }
+                    IconButton(g: .list, tint: Palette.paperInk, help: "List") { actions.prefix("- ") }
                     textTool("H") { actions.prefix("# ") }
                     textTool("B", bold: true) { actions.wrap("**") }
                     Spacer()
-                    IconButton(g: .undo, help: "Undo") { actions.undo() }
-                    IconButton(g: .redo, help: "Redo") { actions.redo() }
+                    IconButton(g: .undo, tint: Palette.paperInk, help: "Undo") { actions.undo() }
+                    IconButton(g: .redo, tint: Palette.paperInk, help: "Redo") { actions.redo() }
                 }
                 .padding(.horizontal, 22).padding(.top, 26)
                 TextField("Title", text: $title)
                     .textFieldStyle(.plain)
                     .font(.system(size: 32, weight: .bold))
-                    .foregroundStyle(Palette.ink)
+                    .foregroundStyle(Palette.paperInk)
                     .padding(.horizontal, 44).padding(.top, 14)
                 MarkdownEditor(text: $bodyText, actions: actions)
                     .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
+            .environment(\.colorScheme, .light)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(paper)
             .overlay(alignment: .topTrailing) {
@@ -725,11 +734,12 @@ struct EditorView: View {
                         .frame(width: 44, height: 44)
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.leading, 8).padding(.vertical, 10)
 
             inspector(n)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .environment(\.colorScheme, .light)
         .onAppear {
             if !loaded, let nn = note { title = nn.title; bodyText = nn.body; loaded = true }
         }
@@ -796,7 +806,7 @@ struct EditorView: View {
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10).frame(height: 36)
-                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white))
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
@@ -806,7 +816,7 @@ struct EditorView: View {
         .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 16)
         .frame(width: 248)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Mac.screen)
-        .overlay(alignment: .leading) { Rectangle().fill(Mac.border).frame(width: 1) }
+        .panel()
+        .padding(.horizontal, 8).padding(.vertical, 10)
     }
 }

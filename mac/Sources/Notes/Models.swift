@@ -31,9 +31,24 @@ extension Color {
     }
 }
 
+extension NSColor {
+    convenience init(hex: UInt32) {
+        self.init(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+    }
+}
+
+/// A colour that follows the light or dark appearance.
+func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
+    Color(nsColor: NSColor(name: nil, dynamicProvider: { a in
+        a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(hex: dark) : NSColor(hex: light)
+    }))
+}
+
 enum Palette {
     static let blue = Color(hex: 0x257DE0)
-    static let ink = Color(hex: 0x1C2430)
+    static let ink = dyn(0x1C2430, 0xEEF1F6)          // text on the app surface
+    static let paperInk = Color(hex: 0x1C2430)          // text on paper, which stays light
     static let cardText = Color(hex: 0x3A424C)
     static let screen = Color(hex: 0x0E1116)
     static let gold = Color(hex: 0xE8A200)
@@ -66,12 +81,12 @@ func plainPreview(_ md: String) -> String {
 
 /// Colours taken from the Mac design.
 enum Mac {
-    static let screen = Color(hex: 0xF3F5F8)
-    static let side = Color(hex: 0xE6EAF1)
-    static let selected = Color(hex: 0xDCEBFB)
-    static let selectedRail = Color(hex: 0xCBE1F9)
-    static let muted = Color(hex: 0x586273)
-    static let border = Color(hex: 0xD5DBE5)
-    static let inputBorder = Color(hex: 0xCBD2DD)
+    static let screen = dyn(0xF3F5F8, 0x14171C)
+    static let side = dyn(0xE6EAF1, 0x1B2027)
+    static let selected = Palette.blue.opacity(0.18)
+    static let selectedRail = Palette.blue.opacity(0.28)
+    static let muted = dyn(0x586273, 0xA9B1BE)
+    static let border = Color.primary.opacity(0.12)
+    static let inputBorder = Color.primary.opacity(0.2)
     static let editorMuted = Color(hex: 0x48525F)
 }

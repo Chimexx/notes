@@ -21,11 +21,16 @@ extension View {
 struct AppBackground: View {
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(hex: 0xE6EFFB), Color(hex: 0xF6F7FA)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(Palette.blue.opacity(0.22)).frame(width: 460, height: 460).blur(radius: 90).offset(x: -420, y: -250)
+            LinearGradient(colors: [dyn(0xE6EFFB, 0x10151D), dyn(0xF6F7FA, 0x1A1F27)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Circle().fill(Palette.blue.opacity(0.26)).frame(width: 460, height: 460).blur(radius: 90).offset(x: -420, y: -250)
             Circle().fill(Color(hex: 0xFFD95E).opacity(0.25)).frame(width: 380, height: 380).blur(radius: 90).offset(x: 440, y: 320)
             Circle().fill(Color(hex: 0x8352C6).opacity(0.10)).frame(width: 340, height: 340).blur(radius: 90).offset(x: 360, y: -300)
         }
         .ignoresSafeArea()
     }
+}
+
+extension View {
+    /// A floating Liquid Glass panel (sidebar, rail, note list, inspector).
+    func panel() -> some View { glass(RoundedRectangle(cornerRadius: 22, style: .continuous)) }
 }

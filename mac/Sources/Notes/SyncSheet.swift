@@ -44,6 +44,5 @@ struct SyncSheet: View {
         }
         .foregroundStyle(Palette.ink)
         .padding(24).frame(width: 420)
-        .environment(\.colorScheme, .light)
     }
 }
