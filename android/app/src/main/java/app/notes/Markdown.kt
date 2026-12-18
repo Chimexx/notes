@@ -96,3 +96,16 @@ fun mdPrefixLine(v: TextFieldValue, prefix: String): TextFieldValue {
     val out = v.text.substring(0, ls) + prefix + v.text.substring(ls)
     return v.copy(text = out, selection = TextRange(v.selection.start + prefix.length, v.selection.end + prefix.length))
 }
+
+/** Tapping the "[ ]" of a checklist line ticks or unticks it. Returns null when the tap was somewhere else. */
+fun mdToggleTask(v: TextFieldValue, offset: Int): TextFieldValue? {
+    val s = v.text
+    if (offset < 0 || offset > s.length) return null
+    val lineStart = s.lastIndexOf('\n', (offset - 1).coerceAtLeast(0)).let { if (it < 0 || offset == 0) 0 else it + 1 }
+    val lineEnd = s.indexOf('\n', lineStart).let { if (it < 0) s.length else it }
+    val m = taskRe.find(s.substring(lineStart, lineEnd)) ?: return null
+    if (offset > lineStart + m.value.length) return null
+    val box = lineStart + m.value.length - 3          // the character inside [ ]
+    val next = if (s[box] == ' ') 'x' else ' '
+    return v.copy(text = s.substring(0, box) + next + s.substring(box + 1))
+}

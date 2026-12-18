@@ -29,7 +29,7 @@ data class Notebook(val id: String, val name: String)
 
 val PaperColors = listOf(
     0xFFDCE9EC, 0xFFFBF1CB, 0xFFE9E3F5, 0xFFDFECDD,
-    0xFFDCE8FA, 0xFFF9E2DF, 0xFFF4F4F1, 0xFFF0E8DB,
+    0xFFDCE8FA, 0xFFF9E2DF, 0xFFFFFFFF, 0xFFF0E8DB,
 ).map { Color(it) }
 
 val LabelColors = listOf(

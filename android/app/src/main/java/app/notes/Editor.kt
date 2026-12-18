@@ -1,0 +1,279 @@
+package app.notes
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val EditorMuted = Color(0xFF48525F)
+
+@Composable
+fun Editor(id: String, onClose: () -> Unit) {
+    val pg = PaperGlass
+    val live = Store.get(id) ?: return
+    var title by remember(id) { mutableStateOf(live.title) }
+    var body by remember(id) { mutableStateOf(TextFieldValue(live.body)) }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var popup by remember { mutableStateOf("") }          // "", "menu", "colors", "notebook"
+    val paper = PaperColors[live.paper % PaperColors.size]
+    val style = remember { MarkdownTransformation(CardInk, NotesBlue) }
+
+    // Undo and redo: snapshots, grouped when typing quickly.
+    val undo = remember(id) { ArrayList<TextFieldValue>() }
+    val redo = remember(id) { ArrayList<TextFieldValue>() }
+    var lastPush by remember(id) { mutableStateOf(0L) }
+    fun change(v: TextFieldValue, force: Boolean = false) {
+        if (v.text != body.text) {
+            val now = System.currentTimeMillis()
+            if (force || now - lastPush > 700) { undo.add(body); if (undo.size > 200) undo.removeAt(0); lastPush = now }
+            redo.clear()
+        }
+        body = v
+    }
+
+    // The paper is always light, so the status bar icons are dark while this screen is open.
+    val view = LocalView.current
+    val window = (view.context as? Activity)?.window
+    DisposableEffect(window) {
+        val ctrl = window?.let { WindowCompat.getInsetsController(it, view) }
+        ctrl?.isAppearanceLightStatusBars = true
+        onDispose { ctrl?.isAppearanceLightStatusBars = !ThemeState.isDark }
+    }
+
+    fun save() {
+        val cur = Store.get(id) ?: return
+        if (cur.title != title || cur.body != body.text) Store.update(cur.copy(title = title, body = body.text))
+    }
+    fun edit(f: (Note) -> Note) {
+        val cur = Store.get(id) ?: return
+        Store.update(f(cur.copy(title = title, body = body.text)))
+    }
+
+    LaunchedEffect(title, body.text) { delay(600); save() }
+    DisposableEffect(id) {
+        onDispose {
+            if (Store.get(id) != null) {
+                if (title.isBlank() && body.text.isBlank()) Store.deleteForever(id) else save()
+            }
+        }
+    }
+    BackHandler(enabled = popup.isNotEmpty()) { popup = "" }
+
+    val nbName = Store.notebooks.firstOrNull { it.id == live.notebookId }?.name ?: "No notebook"
+    val date = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(live.updatedAt))
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val imeInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+
+    Box(Modifier.fillMaxSize().background(paper)) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(G.Back, CardInk, onClick = onClose)
+                BasicTextField(
+                    value = title, onValueChange = { title = it }, singleLine = true,
+                    textStyle = TextStyle(color = CardInk, fontSize = 21.sp, fontWeight = FontWeight.SemiBold),
+                    cursorBrush = SolidColor(NotesBlue),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        if (title.isEmpty()) Text("Title", color = CardInk.copy(alpha = 0.4f), fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
+                        inner()
+                    },
+                )
+                IconBtn(G.More, CardInk) { popup = "menu" }
+            }
+            Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (live.label > 0) Box(Modifier.size(12.dp).clip(CircleShape).background(LabelColors[live.label - 1]))
+                Text("$nbName, $date", fontSize = 13.sp, color = EditorMuted)
+            }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                BasicTextField(
+                    value = body, onValueChange = { change(it) },
+                    textStyle = TextStyle(color = CardInk, fontSize = 17.sp, lineHeight = 30.sp),
+                    cursorBrush = SolidColor(NotesBlue),
+                    visualTransformation = style,
+                    onTextLayout = { layout = it },
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp).pointerInput(Unit) {
+                        detectTapGestures { pos ->
+                            val l = layout ?: return@detectTapGestures
+                            val toggled = mdToggleTask(body, l.getOffsetForPosition(pos))
+                            if (toggled != null) change(toggled, force = true)
+                        }
+                    },
+                    decorationBox = { inner ->
+                        if (body.text.isEmpty()) Text("Write in Markdown", color = CardInk.copy(alpha = 0.4f), fontSize = 17.sp, lineHeight = 30.sp)
+                        inner()
+                    },
+                )
+                Spacer(Modifier.height(110.dp))
+            }
+        }
+
+        // The floating glass toolbar from the design.
+        val toolbarBottom = if (imeInset > bottomInset) imeInset + 8.dp else bottomInset + 18.dp
+        Row(
+            Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = toolbarBottom)
+                .fillMaxWidth().glass(RoundedCornerShape(28.dp), pg)
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(G.Check, CardInk) { change(mdPrefixLine(body, "- [ ] "), force = true) }
+            IconBtn(G.List, CardInk) { change(mdPrefixLine(body, "- "), force = true) }
+            TextBtn("H") { change(mdPrefixLine(body, "# "), force = true) }
+            TextBtn("B") { change(mdWrap(body, "**"), force = true) }
+            IconBtn(G.Undo, if (undo.isEmpty()) CardInk.copy(alpha = 0.3f) else CardInk) {
+                if (undo.isNotEmpty()) { redo.add(body); body = undo.removeAt(undo.size - 1) }
+            }
+            IconBtn(G.Redo, if (redo.isEmpty()) CardInk.copy(alpha = 0.3f) else CardInk) {
+                if (redo.isNotEmpty()) { undo.add(body); body = redo.removeAt(redo.size - 1) }
+            }
+        }
+
+        if (popup.isNotEmpty()) {
+            Box(
+                Modifier.fillMaxSize()
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { popup = "" }
+            )
+        }
+        val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        AnimatedVisibility(
+            visible = popup.isNotEmpty(),
+            modifier = Modifier.align(Alignment.TopEnd).padding(end = 10.dp, top = statusTop + 4.dp),
+            enter = scaleIn(tween(200), initialScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeIn(tween(200)),
+            exit = scaleOut(tween(140), targetScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeOut(tween(140)),
+        ) {
+            Column(
+                Modifier.width(250.dp).glass(RoundedCornerShape(26.dp), pg)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                val heading = when (popup) { "colors" -> "Label and paper"; "notebook" -> "Move to notebook"; else -> "This note" }
+                Row(Modifier.fillMaxWidth().offset(x = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(heading, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = EditorMuted, modifier = Modifier.weight(1f))
+                    IconBtn(G.Close, CardInk) { popup = "" }
+                }
+                when (popup) {
+                    "colors" -> {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(
+                                Modifier.size(28.dp).clip(CircleShape).border(2.dp, if (live.label == 0) CardInk else CardInk.copy(alpha = 0.25f), CircleShape)
+                                    .clickable { edit { it.copy(label = 0) } }
+                            )
+                            LabelColors.forEachIndexed { i, c ->
+                                Box(
+                                    Modifier.size(28.dp).clip(CircleShape).background(c)
+                                        .then(if (live.label == i + 1) Modifier.border(3.dp, CardInk, CircleShape) else Modifier)
+                                        .clickable { edit { it.copy(label = i + 1) } }
+                                )
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PaperColors.forEachIndexed { i, c ->
+                                Box(
+                                    Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(8.dp)).background(c)
+                                        .border(if (live.paper == i) 2.5.dp else 1.dp, if (live.paper == i) CardInk else CardInk.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
+                                        .clickable { edit { it.copy(paper = i) } }
+                                )
+                            }
+                        }
+                    }
+                    "notebook" -> {
+                        PopupItem("No notebook") { edit { it.copy(notebookId = null) }; popup = "" }
+                        Store.notebooks.forEach { nb -> PopupItem(nb.name) { edit { it.copy(notebookId = nb.id) }; popup = "" } }
+                    }
+                    else -> {
+                        PopupItem("Label and paper color") { popup = "colors" }
+                        PopupItem("Move to notebook") { popup = "notebook" }
+                        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(CardInk.copy(alpha = 0.2f)))
+                        Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            IconBtn(G.Star, if (live.favorite) Color(0xFFC98B00) else CardInk, filled = live.favorite) { edit { it.copy(favorite = !it.favorite) } }
+                            IconBtn(G.Trash, CardInk) { popup = ""; save(); Store.trash(id); onClose() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextBtn(label: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.size(width = 44.dp, height = 44.dp).pressScale(source)
+            .clickable(interactionSource = source, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = CardInk, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun PopupItem(text: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        Modifier.fillMaxWidth().height(46.dp).pressScale(source, 0.97f)
+            .clickable(interactionSource = source, indication = null, onClick = onClick),
+        contentAlignment = Alignment.CenterStart,
+    ) { Text(text, fontSize = 17.sp, color = CardInk) }
+}

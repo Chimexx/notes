@@ -1,40 +1,91 @@
 package app.notes
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** The outline icons from the design, drawn on a 24 x 24 grid with a 1.8 stroke. */
-enum class G(val d: String) {
-    Note("M7.5 3.5H16.5A2.5 2.5 0 0 1 19 6V18A2.5 2.5 0 0 1 16.5 20.5H7.5A2.5 2.5 0 0 1 5 18V6A2.5 2.5 0 0 1 7.5 3.5Z M9 8.5h6M9 12h6M9 15.5h3"),
-    Star("M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z"),
-    Bolt("M13 3L5 13.5h6L10 21l8.5-11H12.5z"),
-    Lock("M7.5 10.5H16.5A2.5 2.5 0 0 1 19 13V18A2.5 2.5 0 0 1 16.5 20.5H7.5A2.5 2.5 0 0 1 5 18V13A2.5 2.5 0 0 1 7.5 10.5Z M8 10.5V8a4 4 0 0 1 8 0v2.5 M12 14.5v2"),
-    Clip("M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8L10 17a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4"),
-    Trash("M4 7h16M9 7V4.5h6V7 M6 7l1 13h10l1-13M10 11v5M14 11v5"),
-    Folder("M3 7.5A2 2 0 0 1 5 5.5h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"),
-    Sync("M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5"),
-    Sun("M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0z M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"),
-    Moon("M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"),
+/** How an icon moves while it is pressed (the design's hover and press animations). */
+enum class Move { None, Rotate, ShiftX, ShiftY }
+
+/**
+ * The outline icons from the design, on a 24 x 24 grid with a 1.8 stroke.
+ * [part] is a piece that moves on its own: the trash lid or the lock shackle.
+ */
+enum class G(val d: String, val move: Move = Move.None, val amount: Float = 0f, val part: String? = null, val stroke: Float = 1.8f) {
+    Menu("M 4 6 h 16 M 4 12 h 16 M 4 18 h 16"),
+    Search("M 18 11 a 7 7 0 1 1 -14 0 a 7 7 0 1 1 14 0 z M 16 16 l 5 5"),
+    Pen("M 4 20 l 1 -4.5 L 16.5 4 a 2.1 2.1 0 0 1 3 3 L 8 18.5 z", Move.Rotate, -12f),
+    Back("M 15 5 l -7 7 l 7 7", Move.ShiftX, -3f),
+    Clip("M 20 11.5 l -8 8 a 5 5 0 0 1 -7 -7 l 8.5 -8.5 a 3.4 3.4 0 0 1 4.8 4.8 L 10 17 a 1.7 1.7 0 0 1 -2.4 -2.4 l 7.4 -7.4", Move.Rotate, 10f),
+    More("M 12 5 v 0.01 M 12 12 v 0.01 M 12 19 v 0.01", stroke = 3.0f),
+    Close("M 6 6 l 12 12 M 18 6 L 6 18"),
+    Check("M 8 4 h 8 a 4 4 0 0 1 4 4 v 8 a 4 4 0 0 1 -4 4 h -8 a 4 4 0 0 1 -4 -4 v -8 a 4 4 0 0 1 4 -4 z M 8 12.2 l 3 3 l 5 -6"),
+    List("M 9 6 h 11 M 9 12 h 11 M 9 18 h 11 M 4.5 6 v 0.01 M 4.5 12 v 0.01 M 4.5 18 v 0.01"),
+    Image("M 6.0 4.5 h 12.0 a 2.5 2.5 0 0 1 2.5 2.5 v 10.0 a 2.5 2.5 0 0 1 -2.5 2.5 h -12.0 a 2.5 2.5 0 0 1 -2.5 -2.5 v -10.0 a 2.5 2.5 0 0 1 2.5 -2.5 z M 10.7 10 a 1.7 1.7 0 1 1 -3.4 0 a 1.7 1.7 0 1 1 3.4 0 z M 4 17 l 5 -4 l 3.5 3 l 3 -2.5 l 5 4"),
+    Undo("M 8 5 L 4 9 l 4 4 M 4 9 h 10 a 6 6 0 0 1 0 12 h -3"),
+    Redo("M 16 5 l 4 4 l -4 4 M 20 9 H 10 a 6 6 0 0 0 0 12 h 3"),
+    Star("M 12 3.5 l 2.6 5.4 l 5.9 0.8 l -4.3 4.1 l 1 5.9 L 12 16.9 l -5.2 2.8 l 1 -5.9 L 3.5 9.7 l 5.9 -0.8 z"),
+    Lock("M 7.5 10.5 h 9.0 a 2.5 2.5 0 0 1 2.5 2.5 v 5.0 a 2.5 2.5 0 0 1 -2.5 2.5 h -9.0 a 2.5 2.5 0 0 1 -2.5 -2.5 v -5.0 a 2.5 2.5 0 0 1 2.5 -2.5 z M 12 14.5 v 2", part = "M 8 10.5 V 8 a 4 4 0 0 1 8 0 v 2.5"),
+    Trash("M 6 7 l 1 13 h 10 l 1 -13 M 10 11 v 5 M 14 11 v 5", part = "M 4 7 h 16 M 9 7 V 4.5 h 6 V 7"),
+    Book("M 3 7.5 A 2 2 0 0 1 5 5.5 h 4 l 2 2.5 h 8 a 2 2 0 0 1 2 2 V 17 a 2 2 0 0 1 -2 2 H 5 a 2 2 0 0 1 -2 -2 z"),
+    Bolt("M 13 3 L 5 13.5 h 6 L 10 21 l 8.5 -11 H 12.5 z"),
+    Note("M 7.5 3.5 h 9.0 a 2.5 2.5 0 0 1 2.5 2.5 v 12.0 a 2.5 2.5 0 0 1 -2.5 2.5 h -9.0 a 2.5 2.5 0 0 1 -2.5 -2.5 v -12.0 a 2.5 2.5 0 0 1 2.5 -2.5 z M 9 8.5 h 6 M 9 12 h 6 M 9 15.5 h 3"),
+    Sync("M 20 11 a 8 8 0 0 0 -14.5 -3.5 L 4 9 M 4 4 v 5 h 5 M 4 13 a 8 8 0 0 0 14.5 3.5 L 20 15 M 20 20 v -5 h -5"),
+    Gear("M 15.2 12 a 3.2 3.2 0 1 1 -6.4 0 a 3.2 3.2 0 1 1 6.4 0 z M 12 3 v 3 M 12 18 v 3 M 3 12 h 3 M 18 12 h 3 M 5.6 5.6 l 2.2 2.2 M 16.2 16.2 l 2.2 2.2 M 5.6 18.4 l 2.2 -2.2 M 16.2 7.8 l 2.2 -2.2", Move.Rotate, 60f),
+    Up("M 12 16 V 4.5 M 7.5 9 L 12 4.5 L 16.5 9 M 5 20 h 14", Move.ShiftY, -2f),
+    Down("M 12 4 v 11 M 7.5 11 l 4.5 4.5 L 16.5 11 M 5 20 h 14", Move.ShiftY, 2f),
+    Clock("M 20.5 12 a 8.5 8.5 0 1 1 -17.0 0 a 8.5 8.5 0 1 1 17.0 0 z M 12 7 v 5.5 l 3.5 2");
 }
 
+/** [pressed] plays the press animation; [filled] fills the shape (used for a favorite star). */
 @Composable
-fun Glyph(g: G, color: Color, dp: Dp = 22.dp) {
-    val path = remember(g) { PathParser().parsePathString(g.d).toPath() }
-    Canvas(Modifier.size(dp)) {
+fun Glyph(g: G, color: Color, size: Dp = 24.dp, pressed: Boolean = false, filled: Boolean = false) {
+    val main = remember(g) { PathParser().parsePathString(g.d).toPath() }
+    val part = remember(g) { g.part?.let { PathParser().parsePathString(it).toPath() } }
+    val p by animateFloatAsState(
+        if (pressed) 1f else 0f,
+        spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
+        label = "glyph",
+    )
+    Canvas(Modifier.size(size)) {
         scale(this.size.width / 24f, pivot = Offset.Zero) {
-            drawPath(path, color, style = Stroke(width = 1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val style = Stroke(width = g.stroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val whole: DrawScope.() -> Unit = {
+                if (filled) drawPath(main, color, style = Fill)
+                drawPath(main, color, style = style)
+                if (part != null) {
+                    if (g == G.Trash) {
+                        rotate(-14f * p, pivot = Offset(4f, 7f)) { translate(0f, -1f * p) { drawPath(part, color, style = style) } }
+                    } else {
+                        translate(0f, -1.5f * p) { drawPath(part, color, style = style) }
+                    }
+                }
+            }
+            when (g.move) {
+                Move.Rotate -> rotate(g.amount * p, pivot = Offset(12f, 12f), block = whole)
+                Move.ShiftX -> translate(g.amount * p, 0f, block = whole)
+                Move.ShiftY -> translate(0f, g.amount * p, block = whole)
+                Move.None -> whole()
+            }
         }
     }
 }
