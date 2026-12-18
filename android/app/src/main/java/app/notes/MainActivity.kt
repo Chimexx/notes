@@ -57,8 +57,8 @@ class MainActivity : ComponentActivity() {
                 c.isAppearanceLightStatusBars = !dark
                 c.isAppearanceLightNavigationBars = !dark
             }
-            val scheme = if (dark) darkColorScheme(primary = NotesBlue, background = pal.screen, surface = pal.panel)
-            else lightColorScheme(primary = NotesBlue, background = pal.screen, surface = pal.panel)
+            val scheme = if (dark) darkColorScheme(primary = NotesBlue, background = pal.screen, surface = pal.card)
+            else lightColorScheme(primary = NotesBlue, background = pal.screen, surface = pal.card)
             MaterialTheme(colorScheme = scheme) {
                 CompositionLocalProvider(
                     LocalPal provides pal,
