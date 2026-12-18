@@ -990,9 +990,25 @@ struct NoteListColumn: View {
     let section: NavSection
     @Binding var openId: String?
     let open: (String) -> Void
+    @AppStorage("sortMode") private var sortRaw = 0
+    @Local private var keys = ArrowKeys()
+
+    /// Opens the next or previous unlocked note in the list (the arrow keys, when you are not typing).
+    private func step(_ by: Int, _ notes: [Note]) {
+        let ids = notes.filter { !store.isLocked($0) }.map { $0.id }
+        guard !ids.isEmpty else { return }
+        let all = notes.map { $0.id }
+        guard let cur = openId, let at = all.firstIndex(of: cur) else { open(ids[0]); return }
+        var i = at + by
+        while i >= 0 && i < all.count {
+            if ids.contains(all[i]) { openId = all[i]; return }
+            i += by
+        }
+    }
 
     var body: some View {
-        let notes = visibleNotes(store, section, colorFilter: 0, query: "").sorted { $0.updatedAt > $1.updatedAt }
+        let notes = (SortMode(rawValue: sortRaw) ?? .modifiedNew).sorted(visibleNotes(store, section, colorFilter: 0, query: ""))
+        let _ = keys.set { step($0, notes) }
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 IconButton(g: .back, help: "Back to all notes") { openId = nil }
@@ -1003,13 +1019,27 @@ struct NoteListColumn: View {
                 }
             }
             .padding(.leading, 6).padding(.trailing, 8).padding(.top, 30).padding(.bottom, 6)
-            ScrollView {
-                VStack(spacing: 2) {
-                    ForEach(notes) { n in ListRow(note: n, locked: store.isLocked(n), selected: n.id == openId) { open(n.id) } }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 2) {
+                        ForEach(notes) { n in
+                            ListRow(note: n, locked: store.isLocked(n), selected: n.id == openId) {
+                                // Leave the editor so the arrow keys move through the list.
+                                NSApp.keyWindow?.makeFirstResponder(nil)
+                                open(n.id)
+                            }
+                            .id(n.id)
+                        }
+                    }
+                    .padding(.horizontal, 8).padding(.bottom, 12)
                 }
-                .padding(.horizontal, 8).padding(.bottom, 12)
+                .onChange(of: openId) { id in
+                    if let id { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id, anchor: nil) } }
+                }
             }
         }
+        .onAppear { keys.start() }
+        .onDisappear { keys.stop() }
         .frame(width: 272)
         .frame(maxHeight: .infinity, alignment: .top)
         .flatPanel(.trailing)
@@ -1525,4 +1555,33 @@ struct FileHits: View {
             }
         }
     }
+}
+
+
+/// Listens for the up and down arrow keys while nothing is being typed, and passes +1 / -1 on.
+final class ArrowKeys {
+    var handler: (Int) -> Void = { _ in }
+    private var monitor: Any?
+
+    func set(_ h: @escaping (Int) -> Void) { handler = h }
+
+    func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return e }
+            if NSApp.keyWindow?.firstResponder is NSText { return e }
+            switch e.keyCode {
+            case 125: self.handler(1); return nil
+            case 126: self.handler(-1); return nil
+            default: return e
+            }
+        }
+    }
+
+    func stop() {
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        monitor = nil
+    }
+
+    deinit { stop() }
 }
