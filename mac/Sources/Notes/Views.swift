@@ -394,7 +394,7 @@ struct NoteTile: View {
         let paper = locked ? dyn(0xD9DEE7, 0x272D37) : Palette.paper[note.paper % Palette.paper.count]
         let labelled = note.label > 0
         let fold: CGFloat = hover ? 36 : 26
-        Button(action: { if justHeld { justHeld = false } else { action() } }) {
+        Group {
             VStack(spacing: 8) {
                 ZStack(alignment: .topLeading) {
                     FoldShape(cut: fold).fill(paper)
@@ -437,7 +437,7 @@ struct NoteTile: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressStyle())
+        .onTapGesture { if justHeld { justHeld = false } else { action() } }
         .onHover { hover = $0 }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in justHeld = true; onLong() })
         .onDrag { NSItemProvider(object: (dragText.isEmpty ? "note:\(note.id)" : dragText) as NSString) }
@@ -592,9 +592,14 @@ struct Library: View {
                 }
                 .padding(.horizontal, 10).frame(width: 230, height: 36)
                 .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                SelectButton(title: selecting ? "Done" : "Select") {
-                    if selecting { endSelect() } else { selecting = true }
+                Button(action: { if selecting { endSelect() } else { selecting = true } }) {
+                    Glyph(g: selecting ? .close : .check, size: 19, color: selecting ? Palette.blue : Palette.ink)
+                        .frame(width: 36, height: 36)
+                        .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(PressStyle())
+                .help(selecting ? "Done selecting" : "Select notes")
                 if section != .trash { NewNoteButton(action: create) }
             }
             .padding(.top, 34)

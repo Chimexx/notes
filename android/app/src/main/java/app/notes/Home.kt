@@ -782,7 +782,7 @@ fun FolderCard(
     val dragCb by rememberUpdatedState(onDrag)
     val endCb by rememberUpdatedState(onDragEnd)
     Box(
-        Modifier.width(104.dp).height(80.dp).pressScale(src)
+        Modifier.width(92.dp).height(80.dp).pressScale(src)
             .graphicsLayer { scaleX = grow; scaleY = grow; alpha = if (ghost) 0.35f else 1f }
             .onGloballyPositioned { origin = it.positionInRoot(); onBounds(it.boundsInRoot()) }
             .pointerInput(Unit) {
