@@ -100,14 +100,14 @@ struct FolderCard: View {
                 ZStack {
                     Rectangle().fill(tint)
                     LinearGradient(colors: [Color.white.opacity(0.2), .clear], startPoint: .top, endPoint: .center)
-                    GeometryReader { g in
+                    if count > 0 { GeometryReader { g in
                         RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white.opacity(0.8))
                             .frame(width: g.size.width * 0.5, height: g.size.height * 0.5)
                             .offset(x: g.size.width * 0.34, y: g.size.height * 0.10 - lift)
                         RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.white)
                             .frame(width: g.size.width * 0.5, height: g.size.height * 0.5)
                             .offset(x: g.size.width * 0.2, y: g.size.height * 0.15 - lift * 1.4)
-                    }
+                    } }
                     FolderFront()
                         .fill(LinearGradient(colors: [Color(hex: 0x2E7FE3).opacity(0.72), Color(hex: 0x183E78).opacity(0.88)], startPoint: .top, endPoint: .bottom))
                     FolderFront().stroke(Color.white.opacity(0.13), lineWidth: 1)

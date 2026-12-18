@@ -582,7 +582,7 @@ struct Library: View {
             HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(sectionTitle(section, store)).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.ink)
-                    Text("\(notes.count) \(notes.count == 1 ? "note" : "notes")")
+                    Text((section == .all && colorFilter == 0 ? "\(store.notebooks.count) \(store.notebooks.count == 1 ? "folder" : "folders") · " : "") + "\(notes.count) \(notes.count == 1 ? "note" : "notes")")
                         .font(.system(size: 13)).foregroundStyle(Mac.muted)
                 }
                 Spacer()
@@ -608,14 +608,12 @@ struct Library: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     if section == .all && query.isEmpty && colorFilter == 0 && !selecting && !store.notebooks.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 14) {
-                                ForEach(store.notebooks) { nb in
-                                    FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) }) { pickNotebook(nb.id) }
-                                }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 92, maximum: 92), spacing: 14, alignment: .leading)], alignment: .leading, spacing: 14) {
+                            ForEach(store.notebooks) { nb in
+                                FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) }) { pickNotebook(nb.id) }
                             }
-                            .padding(.vertical, 6).padding(.horizontal, 2)
                         }
+                        .padding(.vertical, 6).padding(.horizontal, 2)
                     }
                     if !query.isEmpty { FileHits(store: store, query: query, open: open) }
                     if notes.isEmpty && (query.isEmpty || fileHitCount(store, query) == 0) {

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package app.notes
 
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
@@ -41,6 +43,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -233,7 +237,10 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         }
                     } else Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(title, fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold, color = pal.text, textAlign = TextAlign.Center)
-                        Text("${notes.size} ${if (notes.size == 1) "note" else "notes"}", color = pal.muted, fontSize = 15.sp,
+                        val nbs = Store.notebooks.size
+                        val sub = (if (section == "all" && colorFilter == 0) "$nbs ${if (nbs == 1) "folder" else "folders"} · " else "") +
+                            "${notes.size} ${if (notes.size == 1) "note" else "notes"}"
+                        Text(sub, color = pal.muted, fontSize = 15.sp,
                             modifier = Modifier.padding(top = 4.dp))
                     }
                 }
@@ -241,11 +248,11 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     FilterPill(pal, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
                 }
                 if (section == "all" && colorFilter == 0 && !selectMode && Store.notebooks.isNotEmpty()) item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 0.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp),
                     ) {
-                        rowItems(Store.notebooks, key = { it.id }) { nb ->
+                        Store.notebooks.forEach { nb ->
                             FolderCard(
                                 nb, count("nb:${nb.id}"),
                                 highlight = (dragNote != null || (dragFolder != null && dragFolder != nb.id)) && folderAt() == nb.id,
@@ -801,8 +808,10 @@ fun FolderCard(
                 drawRect(tint)
                 drawRect(Brush.verticalGradient(listOf(Color(0x33FFFFFF), Color(0x00FFFFFF)), 0f, h * 0.5f))
                 val up = lift * 4.dp.toPx()
-                drawRoundRect(Color(0xCCFFFFFF), Offset(w * 0.34f, h * 0.10f - up), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
-                drawRoundRect(Color.White, Offset(w * 0.2f, h * 0.15f - up * 1.4f), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
+                if (count > 0) {
+                    drawRoundRect(Color(0xCCFFFFFF), Offset(w * 0.34f, h * 0.10f - up), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
+                    drawRoundRect(Color.White, Offset(w * 0.2f, h * 0.15f - up * 1.4f), Size(w * 0.5f, h * 0.5f), CornerRadius(5.dp.toPx()))
+                }
                 val front = Path().apply {
                     moveTo(0f, h * 0.30f); lineTo(w * 0.40f, h * 0.30f)
                     cubicTo(w * 0.50f, h * 0.30f, w * 0.52f, h * 0.42f, w * 0.62f, h * 0.42f)
