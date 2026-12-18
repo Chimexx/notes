@@ -13,6 +13,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -116,9 +117,14 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     var menu by rememberSaveable { mutableStateOf(false) }
     var manage by remember { mutableStateOf(false) }
     var editNotebook by remember { mutableStateOf<Notebook?>(null) }
+    var selectMode by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var moving by remember { mutableStateOf(false) }
+    fun endSelect() { selectMode = false; selected = emptySet() }
+    fun toggle(id: String) { selected = if (id in selected) selected - id else selected + id }
 
-    BackHandler(enabled = menu || section != "all") {
-        if (menu) menu = false else section = "all"
+    BackHandler(enabled = menu || selectMode || section != "all") {
+        if (menu) menu = false else if (selectMode) endSelect() else section = "all"
     }
 
     val notes = Store.notes
@@ -180,7 +186,13 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             e.notes.forEachIndexed { i, n ->
-                                Box(Modifier.weight(1f)) { NoteTile(n, pal, stamp, (e.firstIndex + i) * 25L) { onOpen(n.id) } }
+                                Box(Modifier.weight(1f)) {
+                                    NoteTile(
+                                        n, pal, stamp, (e.firstIndex + i) * 25L,
+                                        selectMode = selectMode, isSelected = n.id in selected,
+                                        onLongClick = { selectMode = true; selected = selected + n.id },
+                                    ) { if (selectMode) toggle(n.id) else onOpen(n.id) }
+                                }
                             }
                             repeat(3 - e.notes.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -188,7 +200,31 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 }
             }
 
-            // Floating search bar and the new note button.
+            if (selectMode) {
+                Row(
+                    Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom + 18.dp)
+                        .fillMaxWidth().height(56.dp).glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val closeSrc = remember { MutableInteractionSource() }
+                    val closePressed by closeSrc.collectIsPressedAsState()
+                    Box(
+                        Modifier.size(44.dp).pressScale(closeSrc).clickable(interactionSource = closeSrc, indication = null) { endSelect() },
+                        contentAlignment = Alignment.Center,
+                    ) { Glyph(G.Close, pal.text, 22.dp, closePressed) }
+                    Text(
+                        "${selected.size} selected", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f).clickable(
+                            interactionSource = remember { MutableInteractionSource() }, indication = null,
+                        ) { selected = notes.map { it.id }.toSet() },
+                    )
+                    SelectAction(G.Book, "Move", pal, enabled = selected.isNotEmpty()) { moving = true }
+                    SelectAction(G.Trash, "Delete", pal, enabled = selected.isNotEmpty(), danger = true) {
+                        selected.forEach { Store.trash(it) }
+                        endSelect()
+                    }
+                }
+            } else {
             Row(
                 Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom + 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -217,6 +253,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     contentAlignment = Alignment.Center,
                 ) { Glyph(G.Pen, Color.White, 25.dp, penPressed) }
             }
+            }
         }
 
         // Side menu: scrim, then the glass panel.
@@ -240,6 +277,14 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             )
         }
 
+        if (moving) MoveSheet(
+            pal, onClose = { moving = false },
+            onPick = { nb ->
+                selected.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = nb)) } }
+                moving = false
+                endSelect()
+            },
+        )
         if (manage) ManageNotebooks(pal, onClose = { manage = false }, onEdit = { manage = false; editNotebook = it })
         editNotebook?.let { nb ->
             EditNotebook(pal, nb, onClose = { editNotebook = null }, onDeleted = { if (section == "nb:${nb.id}") section = "all" })
@@ -307,8 +352,13 @@ private class FoldShape(val fold: Float) : androidx.compose.ui.graphics.Shape {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NoteTile(n: Note, pal: Pal, stamp: String, delayMs: Long, onClick: () -> Unit) {
+fun NoteTile(
+    n: Note, pal: Pal, stamp: String, delayMs: Long,
+    selectMode: Boolean = false, isSelected: Boolean = false, onLongClick: () -> Unit = {},
+    onClick: () -> Unit,
+) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val density = LocalDensity.current
@@ -331,7 +381,7 @@ fun NoteTile(n: Note, pal: Pal, stamp: String, delayMs: Long, onClick: () -> Uni
     Column(
         Modifier.fillMaxWidth().pressScale(source)
             .graphicsLayer { alpha = a; scaleX = s; scaleY = s; translationY = with(density) { ty.dp.toPx() } }
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = onLongClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth().height(100.dp)) {
@@ -348,6 +398,14 @@ fun NoteTile(n: Note, pal: Pal, stamp: String, delayMs: Long, onClick: () -> Uni
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(G.Lock, CardInk, 30.dp, pressed) }
                 }
+            }
+            if (selectMode) {
+                Box(
+                    Modifier.padding(8.dp).size(24.dp).clip(CircleShape)
+                        .background(if (isSelected) NotesBlue else Color(0x66FFFFFF))
+                        .border(2.dp, if (isSelected) NotesBlue else Color(0xFF8A94A3), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { if (isSelected) Glyph(G.Check, Color.White, 16.dp) }
             }
             if (hasFold) {
                 Box(
@@ -442,5 +500,22 @@ private fun SideMenu(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SelectAction(g: G, label: String, pal: Pal, enabled: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val tint = if (!enabled) pal.muted else if (danger) pal.danger else pal.text
+    Row(
+        Modifier.height(44.dp).pressScale(src).clip(RoundedCornerShape(22.dp))
+            .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Glyph(g, tint, 21.dp, pressed)
+        Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }

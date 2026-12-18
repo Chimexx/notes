@@ -160,3 +160,26 @@ fun ConfirmSheet(pal: Pal, title: String, body: String, action: String, onConfir
         }
     }
 }
+
+@Composable
+fun MoveSheet(pal: Pal, onClose: () -> Unit, onPick: (String?) -> Unit) {
+    GlassSheet(pal, onClose) {
+        SheetTitle("Move to notebook", pal)
+        @Composable
+        fun row(label: String, id: String?) {
+            val src = remember { MutableInteractionSource() }
+            Row(
+                Modifier.fillMaxWidth().pressScale(src).clip(RoundedCornerShape(14.dp))
+                    .clickable(interactionSource = src, indication = null) { onPick(id) }
+                    .padding(vertical = 12.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(G.Book, pal.text, 21.dp)
+                Spacer(Modifier.width(16.dp))
+                Text(label, color = pal.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            }
+        }
+        row("No notebook", null)
+        Store.notebooks.forEach { row(it.name, it.id) }
+    }
+}

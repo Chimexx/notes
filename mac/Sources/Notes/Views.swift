@@ -328,6 +328,8 @@ struct NoteTile: View {
     let note: Note
     let height: CGFloat
     var delay: Double = 0
+    var selecting = false
+    var isSelected = false
     let action: () -> Void
     @Local private var hover = false
     @Local private var shown = false
@@ -355,6 +357,16 @@ struct NoteTile: View {
                         .clipped()
                 }
                 .frame(height: height)
+                .overlay(alignment: .topLeading) {
+                    if selecting {
+                        ZStack {
+                            Circle().fill(isSelected ? Palette.blue : Color.white.opacity(0.85))
+                            Circle().stroke(isSelected ? Palette.blue : Color(hex: 0x8A94A3), lineWidth: 2)
+                            if isSelected { Glyph(g: .check, size: 14, color: .white) }
+                        }
+                        .frame(width: 22, height: 22).padding(8)
+                    }
+                }
                 VStack(spacing: 2) {
                     Text(note.title.isEmpty ? "Untitled" : note.title)
                         .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
@@ -437,6 +449,18 @@ struct Library: View {
     let open: (String) -> Void
     @Local private var colorFilter = 0
     @Local private var query = ""
+    @Local private var selecting = false
+    @Local private var selected: Set<String> = []
+    @Local private var confirmForever = false
+
+    private func endSelect() { selecting = false; selected = [] }
+
+    private func move(to nb: String?) {
+        for id in selected {
+            if var n = store.note(id) { n.notebookId = nb; store.update(n) }
+        }
+        endSelect()
+    }
 
     private func create() {
         let n = store.create(notebookId: notebookId(section))
@@ -446,7 +470,14 @@ struct Library: View {
     private func grid(_ notes: [Note], columns: Int, height: CGFloat) -> some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columns), spacing: 16) {
             ForEach(Array(notes.enumerated()), id: \.element.id) { i, n in
-                NoteTile(note: n, height: height, delay: Double(min(i, 24)) * 0.025) { open(n.id) }
+                NoteTile(note: n, height: height, delay: Double(min(i, 24)) * 0.025,
+                         selecting: selecting, isSelected: selected.contains(n.id)) {
+                    if selecting {
+                        if selected.contains(n.id) { selected.remove(n.id) } else { selected.insert(n.id) }
+                    } else {
+                        open(n.id)
+                    }
+                }
             }
         }
     }
@@ -482,7 +513,10 @@ struct Library: View {
                 }
                 .padding(.horizontal, 10).frame(width: 230, height: 36)
                 .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                NewNoteButton(action: create)
+                SelectButton(title: selecting ? "Done" : "Select") {
+                    if selecting { endSelect() } else { selecting = true }
+                }
+                if section != .trash { NewNoteButton(action: create) }
             }
             .padding(.top, 34)
             ColorDots(selected: $colorFilter).padding(.top, 12).padding(.bottom, 8)
@@ -521,6 +555,94 @@ struct Library: View {
         }
         .padding(.horizontal, 30)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .overlay(alignment: .bottom) {
+            if selecting { selectionBar(notes) }
+        }
+        .onChange(of: section) { endSelect() }
+        .alert("Delete \(selected.count) \(selected.count == 1 ? "note" : "notes") forever?", isPresented: $confirmForever) {
+            Button("Delete", role: .destructive) { for id in selected { store.deleteForever(id) }; endSelect() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This can't be undone.")
+        }
+    }
+
+    private func selectionBar(_ notes: [Note]) -> some View {
+        let none = selected.isEmpty
+        return HStack(spacing: 6) {
+            Button(action: { selected = Set(notes.map { $0.id }) }) {
+                Text("\(selected.count) selected").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                    .padding(.horizontal, 12).frame(height: 40)
+            }
+            .buttonStyle(PressStyle()).help("Select all")
+            if section == .trash {
+                BarAction(g: .redo, title: "Restore", disabled: none) {
+                    for id in selected { store.restore(id) }
+                    endSelect()
+                }
+                BarAction(g: .trash, title: "Delete forever", danger: true, disabled: none) { confirmForever = true }
+            } else {
+                Menu {
+                    Button("No notebook") { move(to: nil) }
+                    ForEach(store.notebooks) { nb in Button(nb.name) { move(to: nb.id) } }
+                } label: {
+                    HStack(spacing: 8) {
+                        Glyph(g: .book, size: 19, color: none ? Mac.muted : Palette.ink)
+                        Text("Move").font(.system(size: 14, weight: .semibold)).foregroundStyle(none ? Mac.muted : Palette.ink)
+                    }
+                    .padding(.horizontal, 12).frame(height: 40)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(none)
+                BarAction(g: .trash, title: "Delete", danger: true, disabled: none) {
+                    for id in selected { store.trash(id) }
+                    endSelect()
+                }
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .glass(Capsule())
+        .padding(.bottom, 22)
+    }
+}
+
+private struct SelectButton: View {
+    let title: String
+    let action: () -> Void
+    @Local private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                .padding(.horizontal, 14).frame(height: 36)
+                .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+    }
+}
+
+private struct BarAction: View {
+    let g: G
+    let title: String
+    var danger = false
+    var disabled = false
+    let action: () -> Void
+    @Local private var hover = false
+
+    var body: some View {
+        let tint: Color = disabled ? Mac.muted : (danger ? Color(hex: 0xE5534B) : Palette.ink)
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Glyph(g: g, size: 19, color: tint, active: hover && !disabled)
+                Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(tint)
+            }
+            .padding(.horizontal, 12).frame(height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .disabled(disabled)
+        .onHover { hover = $0 }
     }
 }
 
