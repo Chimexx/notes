@@ -287,10 +287,11 @@ private struct FoldShape: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path()
         p.move(to: CGPoint(x: r.minX + radius, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX - cut, y: r.minY))
         if cut > 0 {
+            p.addLine(to: CGPoint(x: r.maxX - cut, y: r.minY))
             p.addLine(to: CGPoint(x: r.maxX, y: r.minY + cut))
         } else {
+            p.addLine(to: CGPoint(x: r.maxX - radius, y: r.minY))
             p.addArc(tangent1End: CGPoint(x: r.maxX, y: r.minY), tangent2End: CGPoint(x: r.maxX, y: r.minY + radius), radius: radius)
         }
         p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
@@ -334,13 +335,13 @@ struct NoteTile: View {
     var body: some View {
         let paper = Palette.paper[note.paper % Palette.paper.count]
         let labelled = note.label > 0
-        let fold: CGFloat = hover ? 36 : 26
+        let fold: CGFloat = labelled ? (hover ? 36 : 26) : (hover ? 24 : 0)
         Button(action: action) {
             VStack(spacing: 8) {
                 ZStack(alignment: .topLeading) {
-                    FoldShape(cut: labelled ? fold : 0).fill(paper)
-                    if labelled {
-                        FlapShape(size: fold).fill(Palette.labels[note.label - 1])
+                    FoldShape(cut: fold).fill(paper)
+                    if labelled || fold > 0 {
+                        FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : Color.black.opacity(0.13))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
                     Text(plainPreview(note.body))
@@ -592,14 +593,15 @@ struct NoteListColumn: View {
     var body: some View {
         let notes = visibleNotes(store, section, colorFilter: 0, query: "").sorted { $0.updatedAt > $1.updatedAt }
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 0) {
+                IconButton(g: .back, help: "Back to all notes") { openId = nil }
                 Text(sectionTitle(section, store)).font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ink)
                 Spacer()
                 IconButton(g: .pen, help: "New note") {
                     openId = store.create(notebookId: notebookId(section)).id
                 }
             }
-            .padding(.leading, 16).padding(.trailing, 8).padding(.top, 30).padding(.bottom, 6)
+            .padding(.leading, 6).padding(.trailing, 8).padding(.top, 30).padding(.bottom, 6)
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(notes) { n in ListRow(note: n, selected: n.id == openId) { openId = n.id } }
