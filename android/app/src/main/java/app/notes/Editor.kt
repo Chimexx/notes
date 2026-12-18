@@ -158,7 +158,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     }
     LaunchedEffect(toast) { if (toast.isNotEmpty()) { delay(2200); toast = "" } }
 
-    val nbName = Store.notebooks.firstOrNull { it.id == live.notebookId }?.name ?: "No notebook"
+    val nbName = Store.notebooks.firstOrNull { it.id == live.notebookId }?.name ?: "No folder"
     val date = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(live.updatedAt))
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imeInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
@@ -356,7 +356,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                                     PopupItem("Save tags") { edit { it.copy(tags = tg.trim()) }; popup = "" }
                                 }
                                 "notebook" -> {
-                                    PopupItem("No notebook") { edit { it.copy(notebookId = null) }; popup = "" }
+                                    PopupItem("No folder") { edit { it.copy(notebookId = null) }; popup = "" }
                                     Store.notebooks.forEach { nb -> PopupItem(nb.name) { edit { it.copy(notebookId = nb.id) }; popup = "" } }
                                 }
                                 else -> {

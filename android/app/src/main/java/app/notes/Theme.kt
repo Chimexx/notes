@@ -19,7 +19,7 @@ data class Pal(
     val shadow: Color,
     val card: Color,        // list rows, settings groups
     val btn: Color,         // small pill buttons on cards
-    val btnSoft: Color,     // "Manage notebooks"
+    val btnSoft: Color,     // "Manage folders"
     val accent: Color,      // selected "All" outline, icons on cards
     val divider: Color,
     val count: Color,       // counts in the menu

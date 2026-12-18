@@ -348,7 +348,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         .fillMaxWidth().height(56.dp).glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BarAction(G.MoveTo, "Move", pal, has) { moving = true }
+                    BarAction(G.Folder, "Move", pal, has) { moving = true }
                     BarAction(G.Lock, if (allLocked) "Unlock" else "Lock", pal, has) { lockSelected() }
                     BarAction(G.Share, "Share", pal, has) { shareSelected() }
                     BarAction(G.Trash, "Delete", pal, has, danger = true) { confirmDelete = true }
@@ -460,7 +460,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             SheetTitle("Details", pal)
             if (list.size == 1) {
                 val n = list[0]
-                val nb = Store.notebooks.firstOrNull { it.id == n.notebookId }?.name ?: "No notebook"
+                val nb = Store.notebooks.firstOrNull { it.id == n.notebookId }?.name ?: "No folder"
                 listOf("Title" to n.title.ifBlank { "Untitled" }, "Folder" to nb, "Created" to fmt.format(Date(n.createdAt)),
                     "Changed" to fmt.format(Date(n.updatedAt)), "Words" to "${n.body.split(Regex("\\s+")).count { it.isNotBlank() }}",
                     "Files" to "${Store.attachmentsOf(n.id).size}").forEach { (k, v) ->

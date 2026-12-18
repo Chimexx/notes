@@ -700,7 +700,7 @@ struct Library: View {
         let words = { (n: Note) in n.body.split(whereSeparator: { $0.isWhitespace }).count }
         if list.count == 1, let n = list.first {
             let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short
-            let nb = store.notebooks.first { $0.id == n.notebookId }?.name ?? "No notebook"
+            let nb = store.notebooks.first { $0.id == n.notebookId }?.name ?? "No folder"
             return "\(n.title.isEmpty ? "Untitled" : n.title)\nFolder: \(nb)\nCreated: \(f.string(from: Date(timeIntervalSince1970: Double(n.createdAt) / 1000)))\nChanged: \(f.string(from: Date(timeIntervalSince1970: Double(n.updatedAt) / 1000)))\nWords: \(words(n))\nFiles: \(store.attachments(of: n.id).count)"
         }
         return "\(list.count) notes, \(list.reduce(0) { $0 + words($1) }) words"
@@ -771,7 +771,7 @@ struct Library: View {
                 Menu {
                     Button("No folder") { move(to: nil) }
                     ForEach(store.notebooks) { nb in Button(nb.name) { move(to: nb.id) } }
-                } label: { SlimLabel(g: .book, title: "Move", tint: none ? Mac.muted : Palette.ink) }
+                } label: { SlimLabel(g: .folder, title: "Move", tint: none ? Mac.muted : Palette.ink) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(none)
                 SlimAction(g: .lock, title: allLocked ? "Unlock" : "Lock", disabled: none, action: lockSelected)
                 SlimAction(g: .up, title: "Share", disabled: none, action: shareSelected)
@@ -1199,12 +1199,12 @@ struct EditorView: View {
             VStack(alignment: .leading, spacing: 8) {
                 caption("Folder")
                 Menu {
-                    Button("No notebook") { edit { $0.notebookId = nil } }
+                    Button("No folder") { edit { $0.notebookId = nil } }
                     ForEach(store.notebooks) { nb in Button(nb.name) { edit { $0.notebookId = nb.id } } }
                 } label: {
                     HStack(spacing: 10) {
-                        Glyph(g: .book, size: 18, color: Palette.ink)
-                        Text(store.notebooks.first { $0.id == n?.notebookId }?.name ?? "No notebook")
+                        Glyph(g: .folder, size: 18, color: store.notebooks.first { $0.id == n?.notebookId }.map(folderColor) ?? Mac.muted)
+                        Text(store.notebooks.first { $0.id == n?.notebookId }?.name ?? "No folder")
                             .font(.system(size: 14)).foregroundStyle(Palette.ink)
                         Spacer(minLength: 0)
                     }
