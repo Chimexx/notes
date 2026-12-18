@@ -12,8 +12,8 @@ Add these repository secrets so every build is signed with the same key (needed 
 `KEYSTORE_B64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
 
 ## Mac build
-Needs Xcode and XcodeGen (`brew install xcodegen`, about 10 MB).
+Needs only the Command Line Tools (`xcode-select --install`). No Xcode, no Apple account.
 ```
-cd mac && xcodegen generate && open Notes.xcodeproj
+cd mac && ./build.sh run
 ```
-Press Run. No Apple Developer account needed for personal use.
+This makes `mac/build/Notes.app`. Drag it to Applications if you like.
