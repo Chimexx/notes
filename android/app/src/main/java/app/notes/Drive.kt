@@ -123,6 +123,7 @@ object NoteFile {
         append("favorite: ").append(n.favorite).append('\n')
         append("quick: ").append(n.quick).append('\n')
         append("locked: ").append(n.locked).append('\n')
+        append("tags: ").append(n.tags).append('\n')
         append("trashed: ").append(n.trashedAt?.toString() ?: "").append('\n')
         append("created: ").append(n.createdAt).append('\n')
         append("updated: ").append(n.updatedAt).append('\n')
@@ -153,6 +154,7 @@ object NoteFile {
             favorite = m["favorite"] == "true",
             quick = m["quick"] == "true",
             locked = m["locked"] == "true",
+            tags = m["tags"] ?: "",
             trashedAt = m["trashed"]?.toLongOrNull(),
             createdAt = m["created"]?.toLongOrNull() ?: now,
             updatedAt = m["updated"]?.toLongOrNull() ?: now,

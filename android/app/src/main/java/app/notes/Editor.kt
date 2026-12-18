@@ -124,6 +124,14 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         val cur = Store.get(id) ?: return
         Store.update(f(cur.copy(title = title, body = body.text)))
     }
+    val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/markdown")
+    ) { uri ->
+        if (uri != null) Store.get(id)?.let { n ->
+            Sync.appCtx.contentResolver.openOutputStream(uri, "wt")?.use { it.write(MdFiles.markdownOf(n).toByteArray()) }
+            toast = "Exported as .md"
+        }
+    }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) scope.launch { save(); Attach.add(Sync.appCtx, uri, id) } }
@@ -174,6 +182,9 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (live.label > 0) Box(Modifier.size(12.dp).clip(CircleShape).background(LabelColors[live.label - 1]))
                 Text("$nbName, $date", fontSize = 13.sp, color = EditorMuted)
+                live.tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { t ->
+                    Text("#$t", fontSize = 13.sp, color = NotesBlue, fontWeight = FontWeight.SemiBold)
+                }
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 AttachmentRow(id) { viewing = it }
@@ -287,7 +298,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(horizontal = 20.dp, vertical = 10.dp),
             ) {
-                val heading = when (popup) { "colors" -> "Label and paper"; "notebook" -> "Move to notebook"; else -> "This note" }
+                val heading = when (popup) { "colors" -> "Label and paper"; "notebook" -> "Move to notebook"; "tags" -> "Tags"; else -> "This note" }
                 Row(Modifier.fillMaxWidth().offset(x = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(heading, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = EditorMuted, modifier = Modifier.weight(1f))
                     IconBtn(G.Close, CardInk) { popup = "" }
@@ -317,6 +328,16 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                             }
                         }
                     }
+                    "tags" -> {
+                        var tg by remember { mutableStateOf(live.tags) }
+                        BasicTextField(
+                            value = tg, onValueChange = { tg = it }, singleLine = true,
+                            textStyle = TextStyle(color = CardInk, fontSize = 16.sp), cursorBrush = SolidColor(NotesBlue),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x14000000)).padding(12.dp),
+                            decorationBox = { inner -> if (tg.isEmpty()) Text("Tags, separated by commas", color = CardInk.copy(alpha = 0.4f), fontSize = 16.sp); inner() },
+                        )
+                        PopupItem("Save tags") { edit { it.copy(tags = tg.trim()) }; popup = "" }
+                    }
                     "notebook" -> {
                         PopupItem("No notebook") { edit { it.copy(notebookId = null) }; popup = "" }
                         Store.notebooks.forEach { nb -> PopupItem(nb.name) { edit { it.copy(notebookId = nb.id) }; popup = "" } }
@@ -325,6 +346,11 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                         PopupItem("Label and paper color") { popup = "colors" }
                         PopupItem("Move to notebook") { popup = "notebook" }
                         PopupItem("Version history") { popup = ""; save(); onHistory(id) }
+                        PopupItem(if (live.tags.isBlank()) "Add tags" else "Edit tags") { popup = "tags" }
+                        PopupItem("Export as .md") { popup = ""; save(); exporter.launch((live.title.ifBlank { "Untitled" }) + ".md") }
+                        if (remember(body.text) { body.text.contains(Regex("(?m)^\\s*[-*] \\[[ xX]\\] ")) }) {
+                            PopupItem("Pin checklist to home screen") { popup = ""; save(); ChecklistWidget.pin(Sync.appCtx, id); toast = "Pinned. Add the Notes checklist widget to your home screen." }
+                        }
                         val canLock = remember { Gate.available() }
                         if (live.locked) {
                             PopupItem("Remove lock") { popup = ""; Gate.require("Remove lock") { edit { it.copy(locked = false) } } }

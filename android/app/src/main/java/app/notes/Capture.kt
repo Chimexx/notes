@@ -1,0 +1,319 @@
+package app.notes
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.biometric.BiometricManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.random.Random
+
+@Composable
+private fun CaptureTheme(content: @Composable () -> Unit) {
+    val dark = when (ThemeState.mode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
+    ThemeState.isDark = dark
+    val pal = if (dark) DarkPal else LightPal
+    val scheme = if (dark) darkColorScheme(primary = NotesBlue) else lightColorScheme(primary = NotesBlue)
+    MaterialTheme(colorScheme = scheme) {
+        CompositionLocalProvider(LocalPal provides pal, androidx.compose.material3.LocalContentColor provides pal.text) { content() }
+    }
+}
+
+private fun ComponentActivity.blurBehind() {
+    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+    val p = window.attributes
+    p.blurBehindRadius = 38
+    window.attributes = p
+}
+
+private fun ComponentActivity.canLock(): Boolean {
+    val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    return BiometricManager.from(this).canAuthenticate(allowed) == BiometricManager.BIOMETRIC_SUCCESS
+}
+
+/** The overlay opened by the home-screen widget. Notes saved here stand alone, in Quick notes. */
+class QuickNoteActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Store.init(this); Sync.init(this); ThemeState.init(this)
+        blurBehind()
+        val lockOk = canLock()
+        setContent { CaptureTheme { QuickSheet(lockOk) { finish() } } }
+    }
+}
+
+@Composable
+private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
+    val pal = LocalPal.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(TextFieldValue("")) }
+    var paper by remember { mutableStateOf(Random.nextInt(PaperColors.size)) }
+    var locked by remember { mutableStateOf(false) }
+    var tags by remember { mutableStateOf("") }
+    var tagsOpen by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
+    val files = remember { mutableStateListOf<Uri>() }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) files.add(u) }
+    var shown by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { shown = true; delay(250); try { focus.requestFocus() } catch (_: Exception) {} }
+    BackHandler(onBack = onDone)
+
+    fun save() {
+        if (title.isBlank() && text.text.isBlank() && files.isEmpty()) { onDone(); return }
+        scope.launch {
+            val n = Store.create(null, quick = true)
+            Store.update(n.copy(title = title.trim(), body = text.text, paper = paper, locked = locked, tags = tags.trim()))
+            files.forEach { Attach.add(ctx.applicationContext, it, n.id) }
+            saved = true
+            delay(1400)
+            onDone()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0x38000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() }) {
+        AnimatedVisibility(
+            visible = shown && !saved, modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(300)) { 80 } + fadeIn(tween(240)), exit = fadeOut(tween(160)),
+        ) {
+            val ink = CardInk
+            Column(
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
+                    .clip(RoundedCornerShape(34.dp)).background(PaperColors[paper]).border(1.dp, Color(0xD9FFFFFF), RoundedCornerShape(34.dp))
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(G.Close, ink, onClick = onDone)
+                    Text("Quick note", color = ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    val src = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier.height(40.dp).pressScale(src).clip(RoundedCornerShape(20.dp)).background(NotesBlue)
+                            .clickable(interactionSource = src, indication = null) { save() }.padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Save", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+                Column(Modifier.padding(horizontal = 14.dp)) {
+                    BasicTextField(
+                        value = title, onValueChange = { title = it }, singleLine = true,
+                        textStyle = TextStyle(color = ink, fontSize = 21.sp, fontWeight = FontWeight.SemiBold), cursorBrush = SolidColor(NotesBlue),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        decorationBox = { inner -> if (title.isEmpty()) Text("Title (optional)", color = ink.copy(alpha = 0.4f), fontSize = 21.sp, fontWeight = FontWeight.SemiBold); inner() },
+                    )
+                    BasicTextField(
+                        value = text, onValueChange = { text = mdContinueList(text, it) },
+                        textStyle = TextStyle(color = ink, fontSize = 17.sp, lineHeight = 28.sp), cursorBrush = SolidColor(NotesBlue),
+                        visualTransformation = remember { MarkdownTransformation(ink, NotesBlue, -1) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp, max = 260.dp).padding(top = 8.dp).focusRequester(focus),
+                        decorationBox = { inner -> if (text.text.isEmpty()) Text("Write something", color = ink.copy(alpha = 0.4f), fontSize = 17.sp, lineHeight = 28.sp); inner() },
+                    )
+                    if (tagsOpen) BasicTextField(
+                        value = tags, onValueChange = { tags = it }, singleLine = true,
+                        textStyle = TextStyle(color = ink, fontSize = 15.sp), cursorBrush = SolidColor(NotesBlue),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x14000000)).padding(12.dp),
+                        decorationBox = { inner -> if (tags.isEmpty()) Text("Tags, separated by commas", color = ink.copy(alpha = 0.4f), fontSize = 15.sp); inner() },
+                    )
+                    if (files.isNotEmpty()) Text("${files.size} ${if (files.size == 1) "file" else "files"} will be attached", color = Color(0xFF48525F), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(G.Check, ink) { text = mdPrefixLine(text, "- [ ] ") }
+                    IconBtn(G.Image, ink) { pick.launch(arrayOf("image/*")) }
+                    IconBtn(G.Clip, ink) { pick.launch(arrayOf("application/pdf")) }
+                    IconBtn(G.Tag, if (tagsOpen || tags.isNotEmpty()) NotesBlue else ink) { tagsOpen = !tagsOpen }
+                    IconBtn(G.Lock, if (locked) NotesBlue else ink.copy(alpha = if (lockOk) 1f else 0.3f)) { if (lockOk) locked = !locked }
+                    val src = remember { MutableInteractionSource() }
+                    Box(Modifier.size(44.dp).pressScale(src).clickable(interactionSource = src, indication = null) { paper = (paper + 1) % PaperColors.size }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(PaperColors[(paper + 1) % PaperColors.size]).border(2.dp, ink.copy(alpha = 0.5f), CircleShape))
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = saved, modifier = Modifier.align(Alignment.Center), enter = fadeIn(tween(200)), exit = fadeOut(tween(160)),
+        ) {
+            Text("Saved to Quick notes", color = pal.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
+                modifier = Modifier.glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 24.dp, vertical = 16.dp))
+        }
+    }
+}
+
+/** "Save to Notes": what other apps share to Notes. Either a new quick note, or added to a note that already exists. */
+class ShareActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Store.init(this); Sync.init(this); ThemeState.init(this)
+        blurBehind()
+        val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+        val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: intent.getStringExtra(Intent.EXTRA_TITLE) ?: ""
+        @Suppress("DEPRECATION")
+        val stream: Uri? = if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        setContent { CaptureTheme { ShareSheet(shared, subject, stream) { finish() } } }
+    }
+}
+
+@Composable
+private fun ShareSheet(shared: String, subject: String, stream: Uri?, onDone: () -> Unit) {
+    val pal = LocalPal.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val url = Regex("https?://\\S+").find(shared)?.value
+    val headline = subject.ifBlank { shared.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }?.take(90) ?: (url ?: "Shared item") }
+    val source = url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: ""
+    var comment by remember { mutableStateOf("") }
+    var addTo by remember { mutableStateOf(false) }
+    var target by remember { mutableStateOf<String?>(null) }
+    var saved by remember { mutableStateOf("") }
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    BackHandler(onBack = onDone)
+    val ink = CardInk
+
+    fun save() {
+        scope.launch {
+            val piece = buildString {
+                if (url != null) append("[").append(headline).append("](").append(url).append(")")
+                else append(shared)
+                if (comment.isNotBlank()) append("\n\n").append(comment.trim())
+            }
+            val id: String
+            if (addTo && target != null) {
+                val n = Store.get(target!!) ?: return@launch
+                Store.update(n.copy(body = (n.body.trimEnd() + "\n\n" + piece).trim()))
+                id = n.id
+                saved = "Added to ${n.title.ifBlank { "your note" }}"
+            } else {
+                val n = Store.create(null, quick = true)
+                Store.update(n.copy(title = if (url != null) headline else "", body = piece.takeIf { stream == null || it.isNotBlank() } ?: ""))
+                id = n.id
+                saved = "Saved to Quick notes"
+            }
+            if (stream != null) Attach.add(ctx.applicationContext, stream, id)
+            delay(1400)
+            onDone()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(Color(0x38000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() }) {
+        AnimatedVisibility(
+            visible = shown && saved.isEmpty(), modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(300)) { 80 } + fadeIn(tween(240)), exit = fadeOut(tween(160)),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
+                    .glass(RoundedCornerShape(34.dp), pal, fill = pal.glassMenu)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 14.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconBtn(G.Close, pal.text, onClick = onDone)
+                    Text("Save to Notes", color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    val src = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier.height(40.dp).pressScale(src).clip(RoundedCornerShape(20.dp)).background(NotesBlue)
+                            .clickable(interactionSource = src, indication = null) { if (!addTo || target != null) save() }.padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Save", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
+                }
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
+                    Text(headline, color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (source.isNotEmpty()) Text(source, color = pal.muted, fontSize = 14.sp)
+                    BasicTextField(
+                        value = comment, onValueChange = { comment = it },
+                        textStyle = TextStyle(color = pal.text, fontSize = 16.sp), cursorBrush = SolidColor(NotesBlue),
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(pal.btnSoft).padding(14.dp),
+                        decorationBox = { inner -> if (comment.isEmpty()) Text("Add a comment", color = pal.muted, fontSize = 16.sp); inner() },
+                    )
+                }
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(pal.btnSoft).padding(4.dp)) {
+                    listOf("New quick note", "Add to a note").forEachIndexed { i, t ->
+                        val on = (i == 1) == addTo
+                        Box(
+                            Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(18.dp)).background(if (on) (if (pal.dark) Color.White else ink) else Color.Transparent)
+                                .clickable { addTo = i == 1 },
+                            contentAlignment = Alignment.Center,
+                        ) { Text(t, color = if (on) (if (pal.dark) ink else Color.White) else pal.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp) }
+                    }
+                }
+                if (addTo) {
+                    Column(Modifier.heightIn(max = 210.dp).verticalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
+                        Store.notes.filter { it.trashedAt == null && !Gate.isLocked(it) }.take(40).forEach { n ->
+                            Row(
+                                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(14.dp)).background(if (target == n.id) pal.selected else Color.Transparent)
+                                    .clickable { target = n.id }.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) { Text(n.title.ifBlank { "Untitled" }, color = pal.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        }
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(visible = saved.isNotEmpty(), modifier = Modifier.align(Alignment.Center), enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
+            Text(saved, color = pal.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 24.dp, vertical = 16.dp))
+        }
+    }
+}

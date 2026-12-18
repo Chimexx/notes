@@ -24,6 +24,7 @@ data class Note(
     val createdAt: Long,
     val updatedAt: Long,
     val locked: Boolean = false,
+    val tags: String = "",
 )
 
 /** A picture or PDF on a note. The file is stored once per [blob] (a hash of its bytes), so the same file is never kept twice. */
@@ -48,7 +49,7 @@ val LabelColors = listOf(
     0xFFCF4141, 0xFFE2791B, 0xFFE8B90C, 0xFF2F9155, 0xFF257DE0, 0xFF8352C6,
 ).map { Color(it) }
 
-class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 5) {
+class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE notebooks(id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
@@ -58,7 +59,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 5) {
             "CREATE TABLE notes(id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, " +
                 "notebook_id TEXT, label INTEGER NOT NULL DEFAULT 0, paper INTEGER NOT NULL DEFAULT 0, " +
                 "favorite INTEGER NOT NULL DEFAULT 0, quick INTEGER NOT NULL DEFAULT 0, " +
-                "locked INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, " +
+                "locked INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '', trashed_at INTEGER, " +
                 "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 1, " +
                 "drive_id TEXT, remote_mod TEXT)"
         )
@@ -77,6 +78,9 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 5) {
             try { db.execSQL("ALTER TABLE notebooks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
             try { db.execSQL("ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
         }
+        if (oldVersion < 6) {
+            try { db.execSQL("ALTER TABLE notes ADD COLUMN tags TEXT NOT NULL DEFAULT ''") } catch (_: Exception) {}
+        }
         if (oldVersion < 5) {
             db.execSQL("CREATE TABLE IF NOT EXISTS attachments(id TEXT PRIMARY KEY, note_id TEXT NOT NULL, blob TEXT NOT NULL, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, pages INTEGER NOT NULL DEFAULT 0, w INTEGER NOT NULL DEFAULT 0, h INTEGER NOT NULL DEFAULT 0, ext TEXT NOT NULL, updated INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, ocr TEXT NOT NULL DEFAULT '')")
         }
@@ -88,7 +92,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 5) {
     fun allNotes(): List<Note> {
         val out = ArrayList<Note>()
         readableDatabase.rawQuery(
-            "SELECT id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked " +
+            "SELECT id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked,tags " +
                 "FROM notes ORDER BY updated_at DESC", null
         ).use { c ->
             while (c.moveToNext()) {
@@ -106,6 +110,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 5) {
                         createdAt = c.getLong(9),
                         updatedAt = c.getLong(10),
                         locked = c.getInt(11) == 1,
+                        tags = c.getString(12) ?: "",
                     )
                 )
             }
@@ -115,13 +120,13 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 5) {
 
     fun save(n: Note) {
         writableDatabase.execSQL(
-            "INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked,dirty) " +
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, " +
+            "INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked,tags,dirty) " +
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, " +
                 "notebook_id=excluded.notebook_id, label=excluded.label, paper=excluded.paper, favorite=excluded.favorite, " +
-                "quick=excluded.quick, trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, locked=excluded.locked, dirty=1",
+                "quick=excluded.quick, trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, locked=excluded.locked, tags=excluded.tags, dirty=1",
             arrayOf<Any?>(
                 n.id, n.title, n.body, n.notebookId, n.label, n.paper,
-                if (n.favorite) 1 else 0, if (n.quick) 1 else 0, n.trashedAt, n.createdAt, n.updatedAt, if (n.locked) 1 else 0,
+                if (n.favorite) 1 else 0, if (n.quick) 1 else 0, n.trashedAt, n.createdAt, n.updatedAt, if (n.locked) 1 else 0, n.tags,
             ),
         )
     }
@@ -157,7 +162,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 5) {
         v.put("id", n.id); v.put("title", n.title); v.put("body", n.body); v.put("notebook_id", n.notebookId)
         v.put("label", n.label); v.put("paper", n.paper); v.put("favorite", if (n.favorite) 1 else 0)
         v.put("quick", if (n.quick) 1 else 0); v.put("trashed_at", n.trashedAt)
-        v.put("created_at", n.createdAt); v.put("updated_at", n.updatedAt); v.put("locked", if (n.locked) 1 else 0)
+        v.put("created_at", n.createdAt); v.put("updated_at", n.updatedAt); v.put("locked", if (n.locked) 1 else 0); v.put("tags", n.tags)
         v.put("dirty", if (dirty) 1 else 0); v.put("drive_id", driveId); v.put("remote_mod", remoteMod)
         writableDatabase.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE)
         if (!dirty) snapshot(n, "mac", n.updatedAt)
