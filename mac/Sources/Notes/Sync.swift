@@ -11,8 +11,10 @@ enum GoogleConfig {
     }
     static func load() -> (id: String, secret: String)? {
         guard let d = try? Data(contentsOf: folder.appendingPathComponent("google-client.json")),
-              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-              let id = j["client_id"] as? String, let secret = j["client_secret"] as? String,
+              let root = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        // Accepts both the short form and the file Google lets you download (wrapped in "installed").
+        let j = (root["installed"] as? [String: Any]) ?? root
+        guard let id = j["client_id"] as? String, let secret = j["client_secret"] as? String,
               !id.isEmpty else { return nil }
         return (id, secret)
     }
