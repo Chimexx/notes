@@ -680,7 +680,7 @@ private fun MoreItem(text: String, pal: Pal, onClick: () -> Unit) {
 }
 
 val FolderColors = listOf(0xFF8BC34A, 0xFF4DD0E1, 0xFFFFC107, 0xFFFF8A65, 0xFFBA68C8, 0xFF64B5F6).map { Color(it) }
-fun folderColor(nb: Notebook): Color = FolderColors[abs(nb.id.hashCode()) % FolderColors.size]
+fun folderColor(nb: Notebook): Color = FolderColors[(nb.id.hashCode() and 0x7fffffff) % FolderColors.size]
 
 /** A notebook drawn as a folder: coloured back, papers sticking out, and a blue frosted front with the count and name. */
 @Composable

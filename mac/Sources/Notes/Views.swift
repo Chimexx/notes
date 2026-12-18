@@ -94,7 +94,7 @@ struct ContentView: View {
         HStack(spacing: 0) {
             if editing {
                 Rail(section: $section, openId: $openId, showSync: $showSync, showSettings: $showSettings)
-                NoteListColumn(store: store, section: section, openId: $openId, open: { openNote($0) })
+                NoteListColumn(store: store, section: section, openId: $openId, open: { openNote($0) }, pickNotebook: { section = .notebook($0) })
                 EditorView(store: store, id: openId ?? "") { openId = nil }
                     .id(openId ?? "")
             } else {
@@ -206,18 +206,8 @@ struct Sidebar: View {
         panel.message = "Choose a folder for your notes as .md files"
         guard panel.runModal() == .OK, let dir = panel.url else { return }
         let run = {
-            var used = Set<String>()
-            for n in store.notes where n.trashedAt == nil {
-                let first = n.body.split(separator: "\n").first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }).map(String.init) ?? "Untitled"
-                var base = (n.title.isEmpty ? first.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) : n.title)
-                    .components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n")).joined(separator: " ")
-                    .trimmingCharacters(in: .whitespaces)
-                if base.isEmpty { base = "Untitled" }
-                var name = base, k = 2
-                while !used.insert(name.lowercased()).inserted { name = "\(base) \(k)"; k += 1 }
-                let text = (n.title.isEmpty || n.body.hasPrefix("# ")) ? n.body : "# \(n.title)\n\n\(n.body)"
-                try? text.write(to: dir.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8)
-            }
+            let all = store.notes.filter { $0.trashedAt == nil }
+            Task { _ = await exportNotes(all, to: dir, store: store) }
         }
         if Gate.available() { Gate.require("Export all notes", run) } else { run() }
     }
@@ -398,7 +388,7 @@ struct NoteTile: View {
     @Local private var shown = false
 
     var body: some View {
-        let paper = locked ? Color(hex: 0xD9DEE7) : Palette.paper[note.paper % Palette.paper.count]
+        let paper = locked ? dyn(0xD9DEE7, 0x272D37) : Palette.paper[note.paper % Palette.paper.count]
         let labelled = note.label > 0
         let fold: CGFloat = hover ? 36 : 26
         Button(action: action) {
@@ -410,7 +400,7 @@ struct NoteTile: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
                     if locked {
-                        Glyph(g: .lock, size: 30, color: Palette.paperInk)
+                        Glyph(g: .lock, size: 30, color: dyn(0x1C2430, 0xB9C1CE))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                     Text(plainPreview(note.body))
@@ -427,12 +417,8 @@ struct NoteTile: View {
                 .frame(height: height)
                 .overlay(alignment: .topLeading) {
                     if selecting {
-                        ZStack {
-                            Circle().fill(isSelected ? Palette.blue : Color.white.opacity(0.85))
-                            Circle().stroke(isSelected ? Palette.blue : Color(hex: 0x8A94A3), lineWidth: 2)
-                            if isSelected { Glyph(g: .check, size: 14, color: .white) }
-                        }
-                        .frame(width: 22, height: 22).padding(8)
+                        Radio(on: isSelected)
+                            .padding(8)
                     }
                 }
                 VStack(spacing: 2) {
@@ -515,11 +501,14 @@ struct Library: View {
     @ObservedObject var store: Store
     let section: NavSection
     let open: (String) -> Void
+    var pickNotebook: (String) -> Void = { _ in }
     @Local private var colorFilter = 0
     @Local private var query = ""
     @Local private var selecting = false
     @Local private var selected: Set<String> = []
     @Local private var confirmForever = false
+    @Local private var confirmTrashSel = false
+    @Local private var showDetails = false
 
     private func endSelect() { selecting = false; selected = [] }
 
@@ -591,6 +580,16 @@ struct Library: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
+                    if section == .all && query.isEmpty && colorFilter == 0 && !selecting && !store.notebooks.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 14) {
+                                ForEach(store.notebooks) { nb in
+                                    FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count) { pickNotebook(nb.id) }
+                                }
+                            }
+                            .padding(.vertical, 6).padding(.horizontal, 2)
+                        }
+                    }
                     if !query.isEmpty { FileHits(store: store, query: query, open: open) }
                     if notes.isEmpty && (query.isEmpty || fileHitCount(store, query) == 0) {
                         Text(section == .trash ? "Trash is empty." : "No notes here yet. Press New note to start one.")
@@ -628,6 +627,17 @@ struct Library: View {
             if selecting { selectionBar(notes) }
         }
         .onChange(of: section) { endSelect() }
+        .alert("Move \(selected.count) \(selected.count == 1 ? "note" : "notes") to Trash?", isPresented: $confirmTrashSel) {
+            Button("Delete", role: .destructive) { for id in selected { store.trash(id) }; endSelect() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You can bring \(selected.count == 1 ? "it" : "them") back from Trash.")
+        }
+        .alert("Details", isPresented: $showDetails) {
+            Button("Done", role: .cancel) {}
+        } message: {
+            Text(detailsText())
+        }
         .alert("Delete \(selected.count) \(selected.count == 1 ? "note" : "notes") forever?", isPresented: $confirmForever) {
             Button("Delete", role: .destructive) { for id in selected { store.deleteForever(id) }; endSelect() }
             Button("Cancel", role: .cancel) {}
@@ -636,41 +646,129 @@ struct Library: View {
         }
     }
 
+    private func detailsText() -> String {
+        let list = selected.compactMap { store.note($0) }
+        let words = { (n: Note) in n.body.split(whereSeparator: { $0.isWhitespace }).count }
+        if list.count == 1, let n = list.first {
+            let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short
+            let nb = store.notebooks.first { $0.id == n.notebookId }?.name ?? "No notebook"
+            return "\(n.title.isEmpty ? "Untitled" : n.title)\nNotebook: \(nb)\nCreated: \(f.string(from: Date(timeIntervalSince1970: Double(n.createdAt) / 1000)))\nChanged: \(f.string(from: Date(timeIntervalSince1970: Double(n.updatedAt) / 1000)))\nWords: \(words(n))\nFiles: \(store.attachments(of: n.id).count)"
+        }
+        return "\(list.count) notes, \(list.reduce(0) { $0 + words($1) }) words"
+    }
+
+    private func lockSelected() {
+        let list = selected.compactMap { store.note($0) }
+        guard !list.isEmpty else { return }
+        if list.allSatisfy({ $0.locked }) {
+            Gate.require("Remove the lock") { for var n in list { n.locked = false; store.update(n) }; endSelect() }
+        } else if Gate.available() {
+            for var n in list { n.locked = true; store.update(n) }
+            endSelect()
+        }
+    }
+
+    private func shareSelected() {
+        let list = selected.compactMap { store.note($0) }
+        guard !list.isEmpty else { return }
+        let go = {
+            let text = list.map { (n: Note) in (n.title.isEmpty || n.body.hasPrefix("# ")) ? n.body : "# \(n.title)\n\n\(n.body)" }.joined(separator: "\n\n")
+            guard let view = NSApp.keyWindow?.contentView else { return }
+            let picker = NSSharingServicePicker(items: [text])
+            picker.show(relativeTo: NSRect(x: view.bounds.midX, y: 60, width: 1, height: 1), of: view, preferredEdge: .minY)
+        }
+        if list.contains(where: { store.isLocked($0) }) { Gate.require("Share locked notes", go) } else { go() }
+    }
+
+    private func exportSelected() {
+        let list = selected.compactMap { store.note($0) }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Export here"
+        guard panel.runModal() == .OK, let dir = panel.url else { return }
+        Task { _ = await exportNotes(list, to: dir, store: store) }
+        endSelect()
+    }
+
+    private func duplicateSelected() {
+        for n in selected.compactMap({ store.note($0) }) {
+            var c = store.create(notebookId: n.notebookId)
+            c.title = (n.title.isEmpty ? "Untitled" : n.title) + " (copy)"
+            c.body = n.body; c.label = n.label; c.paper = n.paper; c.tags = n.tags
+            store.update(c)
+        }
+        endSelect()
+    }
+
     private func selectionBar(_ notes: [Note]) -> some View {
         let none = selected.isEmpty
-        return HStack(spacing: 6) {
-            Text("\(selected.count) selected").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
-                .padding(.horizontal, 12).frame(height: 40)
-            BarAction(g: .check, title: (!notes.isEmpty && selected.count == notes.count) ? "Select none" : "Select all", disabled: notes.isEmpty) {
-                selected = (selected.count == notes.count) ? [] : Set(notes.map { $0.id })
-            }
-            if section == .trash {
-                BarAction(g: .redo, title: "Restore", disabled: none) {
-                    for id in selected { store.restore(id) }
-                    endSelect()
+        let allFav = !none && selected.allSatisfy { store.note($0)?.favorite == true }
+        let allLocked = !none && selected.allSatisfy { store.note($0)?.locked == true }
+        return HStack(spacing: 2) {
+            Button(action: { selected = (selected.count == notes.count) ? [] : Set(notes.map { $0.id }) }) {
+                HStack(spacing: 8) {
+                    Radio(on: !notes.isEmpty && selected.count == notes.count, size: 20)
+                    Text(none ? "Select all" : "\(selected.count) selected").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
                 }
-                BarAction(g: .trash, title: "Delete forever", danger: true, disabled: none) { confirmForever = true }
+                .padding(.horizontal, 12).frame(height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(PressStyle()).disabled(notes.isEmpty)
+            if section == .trash {
+                SlimAction(g: .redo, title: "Restore", disabled: none) { for id in selected { store.restore(id) }; endSelect() }
+                SlimAction(g: .trash, title: "Delete forever", danger: true, disabled: none) { confirmForever = true }
             } else {
                 Menu {
                     Button("No notebook") { move(to: nil) }
                     ForEach(store.notebooks) { nb in Button(nb.name) { move(to: nb.id) } }
-                } label: {
-                    HStack(spacing: 8) {
-                        Glyph(g: .book, size: 19, color: none ? Mac.muted : Palette.ink)
-                        Text("Move").font(.system(size: 14, weight: .semibold)).foregroundStyle(none ? Mac.muted : Palette.ink)
-                    }
-                    .padding(.horizontal, 12).frame(height: 40)
-                }
+                } label: { SlimLabel(g: .book, title: "Move", tint: none ? Mac.muted : Palette.ink) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(none)
-                BarAction(g: .trash, title: "Delete", danger: true, disabled: none) {
-                    for id in selected { store.trash(id) }
-                    endSelect()
-                }
+                SlimAction(g: .lock, title: allLocked ? "Unlock" : "Lock", disabled: none, action: lockSelected)
+                SlimAction(g: .up, title: "Share", disabled: none, action: shareSelected)
+                SlimAction(g: .trash, title: "Delete", danger: true, disabled: none) { confirmTrashSel = true }
+                Menu {
+                    Button("Duplicate note", action: duplicateSelected)
+                    Button(allFav ? "Remove from favorites" : "Add to favorites") {
+                        for var n in selected.compactMap({ store.note($0) }) { n.favorite = !allFav; store.update(n) }
+                        endSelect()
+                    }
+                    Button("Export as .md", action: exportSelected)
+                    Button("Details") { showDetails = true }
+                } label: { SlimLabel(g: .more, title: "More", tint: none ? Mac.muted : Palette.ink) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(none)
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 4)
+        .padding(.horizontal, 8)
         .glass(Capsule())
         .padding(.bottom, 22)
+    }
+}
+
+private struct SlimLabel: View {
+    let g: G
+    let title: String
+    let tint: Color
+    var body: some View {
+        VStack(spacing: 2) {
+            Glyph(g: g, size: 19, color: tint)
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(tint)
+        }
+        .frame(minWidth: 58).frame(height: 44).contentShape(Rectangle())
+    }
+}
+
+private struct SlimAction: View {
+    let g: G
+    let title: String
+    var danger = false
+    var disabled = false
+    let action: () -> Void
+
+    var body: some View {
+        let tint: Color = disabled ? Mac.muted : (danger ? Color(hex: 0xE5534B) : Palette.ink)
+        Button(action: action) { SlimLabel(g: g, title: title, tint: tint) }
+            .buttonStyle(PressStyle()).disabled(disabled)
     }
 }
 
@@ -853,6 +951,7 @@ struct EditorView: View {
     @StateObject private var actions = EditorActions()
     @Local private var showHistory = false
     @Local private var askLock = false
+    @Local private var confirmTrash = false
 
     private var note: Note? { store.note(id) }
 
@@ -895,11 +994,15 @@ struct EditorView: View {
     }
 
     private func exportMarkdown() {
-        let panel = NSSavePanel()
-        let base = title.isEmpty ? "Untitled" : title
-        panel.nameFieldStringValue = base + ".md"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? bodyText.write(to: url, atomically: true, encoding: .utf8)
+        pending?.cancel(); save()
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Export here"
+        panel.message = "Choose a folder. The note is saved as .md, with its pictures and PDFs beside it."
+        guard panel.runModal() == .OK, let dir = panel.url, let n = store.note(id) else { return }
+        Task { _ = await exportNotes([n], to: dir, store: store) }
     }
 
     private func textTool(_ label: String, bold: Bool = false, action: @escaping () -> Void) -> some View {
@@ -975,6 +1078,12 @@ struct EditorView: View {
             if !loaded, let nn = note { title = nn.title; bodyText = nn.body; loaded = true }
         }
         .onDisappear { flush() }
+        .alert("Move this note to Trash?", isPresented: $confirmTrash) {
+            Button("Delete", role: .destructive) { pending?.cancel(); save(); store.trash(id); onClose() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You can bring it back from Trash.")
+        }
         .onChange(of: title) { schedule() }
         .onChange(of: bodyText) { schedule() }
         .background(Button("") { onClose() }.keyboardShortcut(.escape, modifiers: []).opacity(0))
@@ -1007,9 +1116,7 @@ struct EditorView: View {
                 }
                 IconButton(g: .clock, help: "Version history") { pending?.cancel(); save(); showHistory = true }
                 IconButton(g: .up, help: "Export as .md", action: exportMarkdown)
-                IconButton(g: .trash, help: "Move to Trash") {
-                    pending?.cancel(); save(); store.trash(id); onClose()
-                }
+                IconButton(g: .trash, tint: Color(hex: 0xE5534B), help: "Move to Trash") { confirmTrash = true }
             }
             VStack(alignment: .leading, spacing: 8) {
                 caption("Color label")

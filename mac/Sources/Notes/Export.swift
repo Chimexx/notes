@@ -1,0 +1,129 @@
+import SwiftUI
+import AppKit
+
+/// Writes notes as .md files. A note with pictures or PDFs gets a "<name> files" folder next to it holding them,
+/// and the .md links to each one. Links already in the text stay as they are.
+func exportNotes(_ notes: [Note], to dir: URL, store: Store) async -> Int {
+    var used = Set<String>()
+    var count = 0
+    func clean(_ s: String) -> String {
+        let t = s.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n")).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? "Untitled" : String(t.prefix(80))
+    }
+    for n in notes {
+        let first = n.body.split(separator: "\n").first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }).map(String.init) ?? "Untitled"
+        let base = clean(n.title.isEmpty ? first.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) : n.title)
+        var name = base, k = 2
+        while !used.insert(name.lowercased()).inserted { name = "\(base) \(k)"; k += 1 }
+        var text = (n.title.isEmpty || n.body.hasPrefix("# ")) ? n.body : "# \(n.title)\n\n\(n.body)"
+        let atts = await MainActor.run { store.attachments(of: n.id) }
+        if !atts.isEmpty {
+            let folder = "\(name) files"
+            let fdir = dir.appendingPathComponent(folder, isDirectory: true)
+            try? FileManager.default.createDirectory(at: fdir, withIntermediateDirectories: true)
+            var taken = Set<String>()
+            var links: [String] = []
+            for a in atts {
+                guard await SyncEngine.shared.fetchFull(a) else { continue }
+                let stem = clean((a.name as NSString).deletingPathExtension)
+                var fn = "\(stem).\(a.ext)", m = 2
+                while !taken.insert(fn.lowercased()).inserted { fn = "\(stem) \(m).\(a.ext)"; m += 1 }
+                try? FileManager.default.removeItem(at: fdir.appendingPathComponent(fn))
+                guard (try? FileManager.default.copyItem(at: Attachments.fullURL(a), to: fdir.appendingPathComponent(fn))) != nil else { continue }
+                let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s }
+                let link = "\(enc(folder))/\(enc(fn))"
+                links.append(a.isPdf ? "- [\(fn)](\(link))" : "- ![\(fn)](\(link))")
+            }
+            if !links.isEmpty { text = text.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n## Attachments\n\n" + links.joined(separator: "\n") + "\n" }
+        }
+        try? text.write(to: dir.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8)
+        count += 1
+    }
+    return count
+}
+
+/// A round selector: an empty ring, or a ring with a blue dot.
+struct Radio: View {
+    var on: Bool
+    var size: CGFloat = 22
+    var body: some View {
+        ZStack {
+            Circle().fill(on ? Color.white : Color.white.opacity(0.5))
+            Circle().stroke(on ? Palette.blue : Color(hex: 0x8A94A3), lineWidth: 2)
+            Circle().fill(Palette.blue).frame(width: size * 0.5, height: size * 0.5).scaleEffect(on ? 1 : 0.01).opacity(on ? 1 : 0)
+        }
+        .frame(width: size, height: size)
+        .animation(.easeOut(duration: 0.16), value: on)
+    }
+}
+
+/// Same pick as the phone: Java's String.hashCode, so a notebook has the same colour on both.
+func folderColor(_ nb: Notebook) -> Color {
+    var h: Int32 = 0
+    for u in nb.id.utf16 { h = h &* 31 &+ Int32(u) }
+    let colors: [UInt32] = [0x8BC34A, 0x4DD0E1, 0xFFC107, 0xFF8A65, 0xBA68C8, 0x64B5F6]
+    return Color(hex: colors[Int(h & 0x7fffffff) % colors.count])
+}
+
+private struct FolderFront: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        let w = r.width, h = r.height
+        p.move(to: CGPoint(x: 0, y: h * 0.27))
+        p.addLine(to: CGPoint(x: w * 0.40, y: h * 0.27))
+        p.addCurve(to: CGPoint(x: w * 0.62, y: h * 0.40), control1: CGPoint(x: w * 0.50, y: h * 0.27), control2: CGPoint(x: w * 0.52, y: h * 0.40))
+        p.addLine(to: CGPoint(x: w, y: h * 0.40))
+        p.addLine(to: CGPoint(x: w, y: h))
+        p.addLine(to: CGPoint(x: 0, y: h))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// A notebook drawn as a folder: coloured back, papers sticking out, and a blue frosted front with the count and name.
+struct FolderCard: View {
+    let nb: Notebook
+    let count: Int
+    let action: () -> Void
+    @Local private var hover = false
+
+    var body: some View {
+        let tint = folderColor(nb)
+        let lift: CGFloat = hover ? 6 : 0
+        Button(action: action) {
+            ZStack(alignment: .bottomLeading) {
+                ZStack {
+                    Rectangle().fill(tint)
+                    LinearGradient(colors: [Color.white.opacity(0.2), .clear], startPoint: .top, endPoint: .center)
+                    GeometryReader { g in
+                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.8))
+                            .frame(width: g.size.width * 0.5, height: g.size.height * 0.5)
+                            .offset(x: g.size.width * 0.34, y: g.size.height * 0.12 - lift)
+                        RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white)
+                            .frame(width: g.size.width * 0.5, height: g.size.height * 0.5)
+                            .offset(x: g.size.width * 0.2, y: g.size.height * 0.17 - lift * 1.4)
+                    }
+                    FolderFront()
+                        .fill(LinearGradient(colors: [Color(hex: 0x2E7FE3).opacity(0.72), Color(hex: 0x183E78).opacity(0.88)], startPoint: .top, endPoint: .bottom))
+                    FolderFront().stroke(Color.white.opacity(0.13), lineWidth: 1)
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(count)").font(.system(size: 12, weight: .medium)).foregroundStyle(Color.white.opacity(0.8))
+                    Text(nb.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                }
+                .padding(.leading, 12).padding(.trailing, 10).padding(.bottom, 10)
+                if nb.locked {
+                    Glyph(g: .lock, size: 15, color: Color.white.opacity(0.9))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(10)
+                }
+            }
+            .frame(width: 128, height: 100)
+            .shadow(color: Color.black.opacity(hover ? 0.22 : 0.12), radius: hover ? 10 : 5, y: 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .onHover { hover = $0 }
+        .animation(.easeOut(duration: 0.2), value: hover)
+    }
+}
