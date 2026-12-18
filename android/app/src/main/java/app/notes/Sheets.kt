@@ -114,7 +114,7 @@ fun ManageNotebooks(pal: Pal, onClose: () -> Unit, onEdit: (Notebook) -> Unit) {
                     .padding(vertical = 12.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(G.Folder, tint, 21.dp)
+                Glyph(G.Folder, folderColor(nb), 21.dp)
                 Spacer(Modifier.width(16.dp))
                 Text(nb.name, color = pal.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
                 Text("Edit", color = pal.muted, fontSize = 14.sp)
@@ -193,7 +193,7 @@ fun MoveSheet(pal: Pal, onClose: () -> Unit, onPick: (String?) -> Unit) {
                     .padding(vertical = 12.dp, horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Glyph(G.Book, pal.text, 21.dp)
+                Glyph(G.Folder, tint, 21.dp)
                 Spacer(Modifier.width(16.dp))
                 Text(label, color = pal.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
             }
