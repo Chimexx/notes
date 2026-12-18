@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 extension View {
     /// Liquid Glass on macOS 26+, a frosted material on older systems.
@@ -17,17 +18,20 @@ extension View {
     }
 }
 
-/// Soft colored backdrop so the glass panels have something to refract.
+/// Lets the desktop behind the window bleed through (no hard-coded colours).
 struct AppBackground: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: [dyn(0xE6EFFB, 0x10151D), dyn(0xF6F7FA, 0x1A1F27)], startPoint: .topLeading, endPoint: .bottomTrailing)
-            Circle().fill(Palette.blue.opacity(0.26)).frame(width: 460, height: 460).blur(radius: 90).offset(x: -420, y: -250)
-            Circle().fill(Color(hex: 0xFFD95E).opacity(0.25)).frame(width: 380, height: 380).blur(radius: 90).offset(x: 440, y: 320)
-            Circle().fill(Color(hex: 0x8352C6).opacity(0.10)).frame(width: 340, height: 340).blur(radius: 90).offset(x: 360, y: -300)
-        }
-        .ignoresSafeArea()
+    var body: some View { Vibrancy().ignoresSafeArea() }
+}
+
+private struct Vibrancy: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .underWindowBackground
+        v.blendingMode = .behindWindow
+        v.state = .active
+        return v
     }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }
 
 extension View {

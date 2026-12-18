@@ -813,7 +813,7 @@ fun FolderCard(
             }
             if (highlight) drawRoundRect(Color.White, size = Size(w, h), cornerRadius = CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 10.dp, end = 8.dp, bottom = 8.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(44.dp).padding(horizontal = 10.dp), verticalArrangement = Arrangement.Center) {
             Text("$count", color = Color(0xCCFFFFFF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
             Text(nb.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }

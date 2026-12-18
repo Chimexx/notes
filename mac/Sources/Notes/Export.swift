@@ -94,7 +94,7 @@ struct FolderCard: View {
 
     var body: some View {
         let tint = folderColor(nb)
-        let lift: CGFloat = (hover || targeted) ? 5 : 0
+        let lift: CGFloat = 0
         Group {
             ZStack(alignment: .bottomLeading) {
                 ZStack {
@@ -113,11 +113,12 @@ struct FolderCard: View {
                     FolderFront().stroke(Color.white.opacity(0.13), lineWidth: 1)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text("\(count)").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.white.opacity(0.8))
                     Text(nb.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
                 }
-                .padding(.leading, 10).padding(.trailing, 8).padding(.bottom, 8)
+                .padding(.horizontal, 10)
+                .frame(width: 92, height: 44, alignment: .leading)
                 if nb.locked {
                     Glyph(g: .lock, size: 14, color: Color.white.opacity(0.9))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(8)
@@ -125,8 +126,8 @@ struct FolderCard: View {
             }
             .frame(width: 92, height: 84)
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white, lineWidth: targeted ? 2 : 0))
-            .scaleEffect(targeted ? 1.06 : 1)
-            .shadow(color: Color.black.opacity(hover ? 0.22 : 0.12), radius: hover ? 8 : 4, y: 2)
+            .scaleEffect(targeted ? 1.06 : (hover ? 1.03 : 1))
+            .shadow(color: Color.black.opacity(0.12), radius: 4, y: 2)
             .contentShape(Rectangle())
         }
         .onTapGesture(perform: action)
