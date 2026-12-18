@@ -4,6 +4,7 @@ import SwiftUI
 struct NotesApp: App {
     var body: some Scene {
         WindowGroup { ContentView() }
-            .defaultSize(width: 1100, height: 720)
+            .windowStyle(.hiddenTitleBar)
+            .defaultSize(width: 1180, height: 760)
     }
 }
