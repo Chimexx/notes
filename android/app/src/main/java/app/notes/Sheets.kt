@@ -136,6 +136,14 @@ fun EditNotebook(pal: Pal, nb: Notebook, onClose: () -> Unit, onDeleted: () -> U
                 },
             )
         }
+        if (nb.id.isNotEmpty()) {
+            val cur = Store.notebooks.firstOrNull { it.id == nb.id } ?: nb
+            Spacer(Modifier.height(12.dp))
+            GhostPill(if (cur.locked) "Remove notebook lock" else if (Gate.available()) "Lock notebook" else "Set a phone lock first", pal) {
+                if (cur.locked) Gate.require("Remove lock") { Store.setNotebookLocked(nb.id, false); onClose() }
+                else if (Gate.available()) { Store.setNotebookLocked(nb.id, true); onClose() }
+            }
+        }
         Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PrimaryPill("Save", enabled = name.isNotBlank(), onClick = {

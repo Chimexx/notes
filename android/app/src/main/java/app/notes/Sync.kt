@@ -188,7 +188,7 @@ object Sync {
             val arr = JSONArray(api.download(file.id))
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                remoteRows[o.getString("id")] = NotesDb.NbRow(o.getString("id"), o.getString("name"), o.getLong("updated"), o.getBoolean("deleted"))
+                remoteRows[o.getString("id")] = NotesDb.NbRow(o.getString("id"), o.getString("name"), o.getLong("updated"), o.getBoolean("deleted"), o.optBoolean("locked", false))
             }
         }
         val merged = HashMap<String, NotesDb.NbRow>(local)
@@ -197,7 +197,7 @@ object Sync {
         if (merged != remoteRows) {
             val arr = JSONArray()
             merged.values.sortedBy { it.id }.forEach {
-                arr.put(JSONObject().put("id", it.id).put("name", it.name).put("updated", it.updated).put("deleted", it.deleted))
+                arr.put(JSONObject().put("id", it.id).put("name", it.name).put("updated", it.updated).put("deleted", it.deleted).put("locked", it.locked))
             }
             if (file != null) api.update(file.id, file.name, arr.toString(), "application/json")
             else api.create(folder, "notebooks.json", arr.toString(), "application/json")

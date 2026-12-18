@@ -268,6 +268,12 @@ fun Editor(id: String, onClose: () -> Unit) {
                     else -> {
                         PopupItem("Label and paper color") { popup = "colors" }
                         PopupItem("Move to notebook") { popup = "notebook" }
+                        val canLock = remember { Gate.available() }
+                        if (live.locked) {
+                            PopupItem("Remove lock") { popup = ""; Gate.require("Remove lock") { edit { it.copy(locked = false) } } }
+                        } else {
+                            PopupItem(if (canLock) "Lock note" else "Set a phone lock first") { if (canLock) { popup = ""; edit { it.copy(locked = true) } } }
+                        }
                         Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(1.dp).background(CardInk.copy(alpha = 0.2f)))
                         Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             IconBtn(G.Star, if (live.favorite) Color(0xFFC98B00) else CardInk, filled = live.favorite) { edit { it.copy(favorite = !it.favorite) } }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
@@ -12,6 +13,12 @@ import androidx.compose.runtime.setValue
 @Composable
 fun NotesApp() {
     var screen by rememberSaveable { mutableStateOf("home") }
+    var unlocked by remember { mutableStateOf<String?>(null) }
+    fun open(id: String) {
+        val n = Store.get(id)
+        if (n != null && Gate.isLocked(n)) Gate.require("Unlock note") { unlocked = id; screen = "editor:$id" }
+        else { unlocked = id; screen = "editor:$id" }
+    }
     val signIn = !Sync.signedIn && !ThemeState.skippedSignIn
 
     // Notes stay in the trash for 30 days, then they go for good.
@@ -29,13 +36,15 @@ fun NotesApp() {
     when {
         screen.startsWith("editor:") -> {
             val id = screen.removePrefix("editor:")
-            if (Store.get(id) == null) screen = "home" else Editor(id) { screen = "home" }
+            val n = Store.get(id)
+            // A locked note never opens without the unlock having happened in this session.
+            if (n == null || (Gate.isLocked(n) && unlocked != id)) screen = "home" else Editor(id) { screen = "home" }
         }
-        screen == "search" -> SearchScreen(onBack = { screen = "home" }, onOpen = { screen = "editor:$it" })
+        screen == "search" -> SearchScreen(onBack = { screen = "home" }, onOpen = { open(it) })
         screen == "trash" -> TrashScreen { screen = "home" }
         screen == "settings" -> SettingsScreen { screen = "home" }
         else -> Home(
-            onOpen = { screen = "editor:$it" },
+            onOpen = { open(it) },
             onSearch = { screen = "search" },
             onTrash = { screen = "trash" },
             onSettings = { screen = "settings" },

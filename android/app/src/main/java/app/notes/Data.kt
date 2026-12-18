@@ -23,9 +23,10 @@ data class Note(
     val trashedAt: Long?,
     val createdAt: Long,
     val updatedAt: Long,
+    val locked: Boolean = false,
 )
 
-data class Notebook(val id: String, val name: String)
+data class Notebook(val id: String, val name: String, val locked: Boolean = false)
 
 val PaperColors = listOf(
     0xFFDCE9EC, 0xFFFBF1CB, 0xFFE9E3F5, 0xFFDFECDD,
@@ -36,11 +37,11 @@ val LabelColors = listOf(
     0xFFCF4141, 0xFFE2791B, 0xFFE8B90C, 0xFF2F9155, 0xFF257DE0, 0xFF8352C6,
 ).map { Color(it) }
 
-class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 2) {
+class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 3) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE notebooks(id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
-                "updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)"
+                "updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0)"
         )
         db.execSQL(
             "CREATE TABLE notes(id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL, " +
@@ -59,12 +60,16 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 2) {
             db.execSQL("ALTER TABLE notes ADD COLUMN remote_mod TEXT")
             db.execSQL("CREATE TABLE IF NOT EXISTS tombstones(drive_id TEXT PRIMARY KEY)")
         }
+        if (oldVersion < 3) {
+            try { db.execSQL("ALTER TABLE notebooks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+            try { db.execSQL("ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+        }
     }
 
     fun allNotes(): List<Note> {
         val out = ArrayList<Note>()
         readableDatabase.rawQuery(
-            "SELECT id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at " +
+            "SELECT id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked " +
                 "FROM notes ORDER BY updated_at DESC", null
         ).use { c ->
             while (c.moveToNext()) {
@@ -81,6 +86,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 2) {
                         trashedAt = if (c.isNull(8)) null else c.getLong(8),
                         createdAt = c.getLong(9),
                         updatedAt = c.getLong(10),
+                        locked = c.getInt(11) == 1,
                     )
                 )
             }
@@ -90,13 +96,13 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 2) {
 
     fun save(n: Note) {
         writableDatabase.execSQL(
-            "INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,dirty) " +
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, " +
+            "INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked,dirty) " +
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, " +
                 "notebook_id=excluded.notebook_id, label=excluded.label, paper=excluded.paper, favorite=excluded.favorite, " +
-                "quick=excluded.quick, trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, dirty=1",
+                "quick=excluded.quick, trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, locked=excluded.locked, dirty=1",
             arrayOf<Any?>(
                 n.id, n.title, n.body, n.notebookId, n.label, n.paper,
-                if (n.favorite) 1 else 0, if (n.quick) 1 else 0, n.trashedAt, n.createdAt, n.updatedAt,
+                if (n.favorite) 1 else 0, if (n.quick) 1 else 0, n.trashedAt, n.createdAt, n.updatedAt, if (n.locked) 1 else 0,
             ),
         )
     }
@@ -132,7 +138,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 2) {
         v.put("id", n.id); v.put("title", n.title); v.put("body", n.body); v.put("notebook_id", n.notebookId)
         v.put("label", n.label); v.put("paper", n.paper); v.put("favorite", if (n.favorite) 1 else 0)
         v.put("quick", if (n.quick) 1 else 0); v.put("trashed_at", n.trashedAt)
-        v.put("created_at", n.createdAt); v.put("updated_at", n.updatedAt)
+        v.put("created_at", n.createdAt); v.put("updated_at", n.updatedAt); v.put("locked", if (n.locked) 1 else 0)
         v.put("dirty", if (dirty) 1 else 0); v.put("drive_id", driveId); v.put("remote_mod", remoteMod)
         writableDatabase.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -159,27 +165,27 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 2) {
 
     fun clearTombstone(driveId: String) { writableDatabase.delete("tombstones", "drive_id = ?", arrayOf(driveId)) }
 
-    data class NbRow(val id: String, val name: String, val updated: Long, val deleted: Boolean)
+    data class NbRow(val id: String, val name: String, val updated: Long, val deleted: Boolean, val locked: Boolean = false)
 
     fun notebooksAll(): List<NbRow> {
         val out = ArrayList<NbRow>()
-        readableDatabase.rawQuery("SELECT id,name,updated_at,deleted FROM notebooks", null).use { c ->
-            while (c.moveToNext()) out.add(NbRow(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3) == 1))
+        readableDatabase.rawQuery("SELECT id,name,updated_at,deleted,locked FROM notebooks", null).use { c ->
+            while (c.moveToNext()) out.add(NbRow(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4) == 1))
         }
         return out
     }
 
     fun saveNotebookRow(r: NbRow) {
         val v = ContentValues()
-        v.put("id", r.id); v.put("name", r.name); v.put("updated_at", r.updated); v.put("deleted", if (r.deleted) 1 else 0)
+        v.put("id", r.id); v.put("name", r.name); v.put("updated_at", r.updated); v.put("deleted", if (r.deleted) 1 else 0); v.put("locked", if (r.locked) 1 else 0)
         writableDatabase.insertWithOnConflict("notebooks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun allNotebooks(): List<Notebook> {
         val out = ArrayList<Notebook>()
         readableDatabase.rawQuery(
-            "SELECT id,name FROM notebooks WHERE deleted = 0 ORDER BY name COLLATE NOCASE", null
-        ).use { c -> while (c.moveToNext()) out.add(Notebook(c.getString(0), c.getString(1))) }
+            "SELECT id,name,locked FROM notebooks WHERE deleted = 0 ORDER BY name COLLATE NOCASE", null
+        ).use { c -> while (c.moveToNext()) out.add(Notebook(c.getString(0), c.getString(1), c.getInt(2) == 1)) }
         return out
     }
 
@@ -189,6 +195,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 2) {
         v.put("name", nb.name)
         v.put("updated_at", System.currentTimeMillis())
         v.put("deleted", 0)
+        v.put("locked", if (nb.locked) 1 else 0)
         writableDatabase.insertWithOnConflict("notebooks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
@@ -269,7 +276,13 @@ object Store {
     }
 
     fun renameNotebook(id: String, name: String) {
-        db?.saveNotebook(Notebook(id, name.trim()))
+        db?.saveNotebook(Notebook(id, name.trim(), notebooks.firstOrNull { it.id == id }?.locked ?: false))
+        changed()
+    }
+
+    fun setNotebookLocked(id: String, locked: Boolean) {
+        val nb = notebooks.firstOrNull { it.id == id } ?: return
+        db?.saveNotebook(nb.copy(locked = locked))
         changed()
     }
 

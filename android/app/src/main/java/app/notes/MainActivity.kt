@@ -1,7 +1,10 @@
 package app.notes
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
@@ -27,7 +30,7 @@ import kotlinx.coroutines.launch
 val NotesBlue = Color(0xFF257DE0)
 val Ink = Color(0xFF1B1F24)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val authLauncher = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val data = r.data
         if (r.resultCode != android.app.Activity.RESULT_OK || data == null) {
@@ -49,6 +52,19 @@ class MainActivity : ComponentActivity() {
         Store.init(this)
         Sync.init(this)
         ThemeState.init(this)
+        val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        Gate.available = { BiometricManager.from(this).canAuthenticate(allowed) == BiometricManager.BIOMETRIC_SUCCESS }
+        Gate.prompt = { title, ok ->
+            val bp = BiometricPrompt(
+                this, ContextCompat.getMainExecutor(this),
+                object : BiometricPrompt.AuthenticationCallback() {
+                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { ok() }
+                },
+            )
+            bp.authenticate(
+                BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle("Notes").setAllowedAuthenticators(allowed).build()
+            )
+        }
         Sync.launchAuth = { sender -> authLauncher.launch(IntentSenderRequest.Builder(sender).build()) }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { Sync.loop(this@MainActivity) }

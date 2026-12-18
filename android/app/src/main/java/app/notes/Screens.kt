@@ -102,7 +102,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val tabs = listOf("All", "Notes", "Quick notes")
     val q = query.trim()
     val results = if (q.isEmpty()) emptyList() else Store.notes.filter { n ->
-        n.trashedAt == null && (n.title.contains(q, true) || n.body.contains(q, true)) &&
+        n.trashedAt == null && !Gate.isLocked(n) && (n.title.contains(q, true) || n.body.contains(q, true)) &&
             (tab == 0 || (tab == 1 && !n.quick) || (tab == 2 && n.quick))
     }.sortedByDescending { it.updatedAt }
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

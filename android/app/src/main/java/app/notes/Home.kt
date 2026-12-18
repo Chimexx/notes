@@ -77,7 +77,8 @@ fun inSection(n: Note, section: String): Boolean = when {
     n.trashedAt != null -> false
     section == "fav" -> n.favorite
     section == "quick" -> n.quick
-    section == "locked" || section == "attach" -> false   // arrive with locking and attachments
+    section == "locked" -> Gate.isLocked(n)
+    section == "attach" -> false   // arrives with attachments
     section.startsWith("nb:") -> n.notebookId == section.removePrefix("nb:")
     else -> true
 }
@@ -365,7 +366,7 @@ fun NoteTile(
     val fold by animateFloatAsState(if (pressed) 36f else 26f, tween(220), label = "fold")
     val foldPx = with(density) { fold.dp.toPx() }
     val hasFold = n.label > 0
-    val locked = false   // locking arrives later; the tile already knows how to show it
+    val locked = Gate.isLocked(n)
 
     // Entrance: rise 8 dp, scale up from 97%, fade in from 50%, staggered by position.
     var shown by remember(stamp, n.id) { mutableStateOf(false) }
