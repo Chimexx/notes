@@ -75,7 +75,7 @@ import java.util.Locale
 private val EditorMuted = Color(0xFF48525F)
 
 @Composable
-fun Editor(id: String, onClose: () -> Unit) {
+fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     val pg = PaperGlass
     val live = Store.get(id) ?: return
     var title by remember(id) { mutableStateOf(live.title) }
@@ -274,6 +274,7 @@ fun Editor(id: String, onClose: () -> Unit) {
                     else -> {
                         PopupItem("Label and paper color") { popup = "colors" }
                         PopupItem("Move to notebook") { popup = "notebook" }
+                        PopupItem("Version history") { popup = ""; save(); onHistory(id) }
                         val canLock = remember { Gate.available() }
                         if (live.locked) {
                             PopupItem("Remove lock") { popup = ""; Gate.require("Remove lock") { edit { it.copy(locked = false) } } }

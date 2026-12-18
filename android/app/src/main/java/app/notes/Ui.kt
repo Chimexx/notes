@@ -38,7 +38,11 @@ fun NotesApp() {
             val id = screen.removePrefix("editor:")
             val n = Store.get(id)
             // A locked note never opens without the unlock having happened in this session.
-            if (n == null || (Gate.isLocked(n) && unlocked != id)) screen = "home" else Editor(id) { screen = "home" }
+            if (n == null || (Gate.isLocked(n) && unlocked != id)) screen = "home" else Editor(id, onHistory = { screen = "history:$id" }) { screen = "home" }
+        }
+        screen.startsWith("history:") -> {
+            val id = screen.removePrefix("history:")
+            HistoryScreen(id) { screen = "editor:$id" }
         }
         screen == "search" -> SearchScreen(onBack = { screen = "home" }, onOpen = { open(it) })
         screen == "trash" -> TrashScreen { screen = "home" }

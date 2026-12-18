@@ -26,6 +26,8 @@ data class Note(
     val locked: Boolean = false,
 )
 
+data class Version(val at: Long, val title: String, val body: String, val device: String)
+
 data class Notebook(val id: String, val name: String, val locked: Boolean = false)
 
 val PaperColors = listOf(
@@ -37,7 +39,7 @@ val LabelColors = listOf(
     0xFFCF4141, 0xFFE2791B, 0xFFE8B90C, 0xFF2F9155, 0xFF257DE0, 0xFF8352C6,
 ).map { Color(it) }
 
-class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 3) {
+class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 4) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE notebooks(id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
@@ -52,6 +54,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 3) {
                 "drive_id TEXT, remote_mod TEXT)"
         )
         db.execSQL("CREATE TABLE tombstones(drive_id TEXT PRIMARY KEY)")
+        db.execSQL("CREATE TABLE versions(note_id TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(note_id, at))")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -63,6 +66,9 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 3) {
         if (oldVersion < 3) {
             try { db.execSQL("ALTER TABLE notebooks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
             try { db.execSQL("ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0") } catch (_: Exception) {}
+        }
+        if (oldVersion < 4) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS versions(note_id TEXT NOT NULL, at INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY(note_id, at))")
         }
     }
 
@@ -141,6 +147,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 3) {
         v.put("created_at", n.createdAt); v.put("updated_at", n.updatedAt); v.put("locked", if (n.locked) 1 else 0)
         v.put("dirty", if (dirty) 1 else 0); v.put("drive_id", driveId); v.put("remote_mod", remoteMod)
         writableDatabase.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        if (!dirty) snapshot(n, "mac", n.updatedAt)
     }
 
     fun markRemoteInfo(id: String, driveId: String, remoteMod: String) {
@@ -199,6 +206,34 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 3) {
         writableDatabase.insertWithOnConflict("notebooks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    // ---------- version history ----------
+
+    fun versions(noteId: String): List<Version> {
+        val out = ArrayList<Version>()
+        readableDatabase.rawQuery("SELECT at,title,body,device FROM versions WHERE note_id = ? ORDER BY at DESC", arrayOf(noteId)).use { c ->
+            while (c.moveToNext()) out.add(Version(c.getLong(0), c.getString(1), c.getString(2), c.getString(3)))
+        }
+        return out
+    }
+
+    /** Keeps a copy of the note. Edits within two minutes of each other from the same device share one version. */
+    fun snapshot(n: Note, device: String, at: Long = System.currentTimeMillis(), force: Boolean = false) {
+        if (n.title.isEmpty() && n.body.isEmpty()) return
+        val db = writableDatabase
+        var last: Version? = null
+        db.rawQuery("SELECT at,title,body,device FROM versions WHERE note_id = ? ORDER BY at DESC LIMIT 1", arrayOf(n.id)).use { c ->
+            if (c.moveToFirst()) last = Version(c.getLong(0), c.getString(1), c.getString(2), c.getString(3))
+        }
+        val l = last
+        if (l != null && l.title == n.title && l.body == n.body) return
+        if (l != null && !force && l.device == device && at - l.at < 120_000 && at >= l.at) {
+            db.execSQL("UPDATE versions SET title = ?, body = ? WHERE note_id = ? AND at = ?", arrayOf(n.title, n.body, n.id, l.at))
+        } else {
+            db.execSQL("INSERT OR REPLACE INTO versions(note_id, at, title, body, device) VALUES(?,?,?,?,?)", arrayOf(n.id, at, n.title, n.body, device))
+        }
+        db.execSQL("DELETE FROM versions WHERE at < ?", arrayOf(System.currentTimeMillis() - 30L * 24 * 3600 * 1000))
+    }
+
     fun deleteNotebook(id: String) {
         val db = writableDatabase
         db.execSQL("UPDATE notes SET notebook_id = NULL, dirty = 1 WHERE notebook_id = ?", arrayOf(id))
@@ -248,7 +283,21 @@ object Store {
     }
 
     fun update(n: Note) {
-        db?.save(n.copy(updatedAt = System.currentTimeMillis()))
+        val saved = n.copy(updatedAt = System.currentTimeMillis())
+        db?.save(saved)
+        db?.snapshot(saved, "phone")
+        changed()
+    }
+
+    fun versions(id: String): List<Version> = db?.versions(id) ?: emptyList()
+
+    /** Brings an older version back as the current text. The text it replaces stays in the history. */
+    fun restoreVersion(id: String, v: Version) {
+        val cur = get(id) ?: return
+        db?.snapshot(cur, "phone", force = true)
+        val restored = cur.copy(title = v.title, body = v.body, updatedAt = System.currentTimeMillis())
+        db?.save(restored)
+        db?.snapshot(restored, "phone", at = System.currentTimeMillis() + 1, force = true)
         changed()
     }
 
