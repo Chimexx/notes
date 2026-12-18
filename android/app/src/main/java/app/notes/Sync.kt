@@ -1,0 +1,206 @@
+package app.notes
+
+import android.content.Context
+import android.content.IntentSender
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.Scopes
+import com.google.android.gms.common.api.Scope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+import kotlin.coroutines.resume
+
+sealed interface TokenResult {
+    data class Ok(val token: String, val email: String?) : TokenResult
+    data class NeedsUi(val sender: IntentSender) : TokenResult
+    data class Failed(val message: String) : TokenResult
+}
+
+object GoogleAuth {
+    private fun request() = AuthorizationRequest.builder()
+        .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file"), Scope(Scopes.EMAIL)))
+        .build()
+
+    suspend fun token(ctx: Context): TokenResult = suspendCancellableCoroutine { cont ->
+        Identity.getAuthorizationClient(ctx).authorize(request())
+            .addOnSuccessListener { res ->
+                val pi = res.pendingIntent
+                if (res.hasResolution() && pi != null) cont.resume(TokenResult.NeedsUi(pi.intentSender))
+                else {
+                    val t = res.accessToken
+                    if (t == null) cont.resume(TokenResult.Failed("No access token"))
+                    else cont.resume(TokenResult.Ok(t, res.toGoogleSignInAccount()?.email))
+                }
+            }
+            .addOnFailureListener { cont.resume(TokenResult.Failed(it.message ?: "Google sign-in failed")) }
+    }
+}
+
+object Sync {
+    var status by mutableStateOf("Not signed in")
+    var email by mutableStateOf<String?>(null)
+    var signedIn by mutableStateOf(false)
+    var syncing by mutableStateOf(false)
+
+    /** Set by MainActivity: starts Google's consent screen. */
+    var launchAuth: ((IntentSender) -> Unit)? = null
+
+    private val mutex = Mutex()
+    private val kicks = Channel<Unit>(Channel.CONFLATED)
+    private lateinit var prefs: android.content.SharedPreferences
+
+    fun init(ctx: Context) {
+        prefs = ctx.applicationContext.getSharedPreferences("sync", Context.MODE_PRIVATE)
+        signedIn = prefs.getBoolean("signed_in", false)
+        email = prefs.getString("email", null)
+        status = if (signedIn) "Waiting to sync" else "Not signed in"
+    }
+
+    fun kick() { kicks.trySend(Unit) }
+
+    fun onAuthorized(mail: String?) {
+        signedIn = true
+        if (mail != null) email = mail
+        prefs.edit().putBoolean("signed_in", true).putString("email", email).apply()
+        status = "Syncing…"
+        kick()
+    }
+
+    fun signOut() {
+        signedIn = false
+        email = null
+        prefs.edit().clear().apply()
+        status = "Not signed in"
+    }
+
+    suspend fun signIn(ctx: Context) {
+        when (val t = GoogleAuth.token(ctx)) {
+            is TokenResult.Ok -> onAuthorized(t.email)
+            is TokenResult.NeedsUi -> launchAuth?.invoke(t.sender)
+            is TokenResult.Failed -> status = t.message
+        }
+    }
+
+    /** Runs while the app is on screen: push soon after edits, poll every 15 s. */
+    suspend fun loop(ctx: Context) {
+        while (true) {
+            withTimeoutOrNull(15_000) { kicks.receive(); delay(2_000) }
+            if (signedIn) syncNow(ctx)
+        }
+    }
+
+    suspend fun syncNow(ctx: Context) {
+        if (!signedIn) return
+        mutex.withLock {
+            withContext(Dispatchers.IO) {
+                syncing = true
+                try {
+                    when (val t = GoogleAuth.token(ctx)) {
+                        is TokenResult.Failed -> status = "Offline or blocked: ${t.message}"
+                        is TokenResult.NeedsUi -> { signedIn = false; status = "Sign in again to keep syncing" }
+                        is TokenResult.Ok -> {
+                            if (t.email != null && email == null) email = t.email
+                            cycle(DriveApi(t.token))
+                            status = "Synced " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                        }
+                    }
+                } catch (e: AuthExpired) {
+                    status = "Sign-in expired. Tap to sign in again."
+                    signedIn = false
+                } catch (e: Exception) {
+                    status = "Sync failed: ${e.message?.take(80)}"
+                } finally {
+                    syncing = false
+                }
+            }
+        }
+    }
+
+    private fun cycle(api: DriveApi) {
+        val db = Store.database()
+        var folder = prefs.getString("folder", null)
+        if (folder == null) { folder = api.folderId(); prefs.edit().putString("folder", folder).apply() }
+        val remote = try { api.list(folder) } catch (e: java.io.IOException) {
+            if (e.message?.contains("404") == true) { prefs.edit().remove("folder").apply(); throw e } else throw e
+        }
+        val byName = remote.associateBy { it.name }
+
+        // 1. deletions made on this device
+        for (driveId in db.tombstones()) { api.delete(driveId); db.clearTombstone(driveId) }
+
+        // 2. pull
+        val meta = db.syncRows()
+        for (rf in remote) {
+            if (!rf.name.endsWith(".md")) continue
+            val id = rf.name.removeSuffix(".md")
+            val row = meta[id]
+            if (row != null && row.remoteMod == rf.modified) continue
+            val note = NoteFile.parse(id, api.download(rf.id)) ?: continue
+            if (row == null || !row.dirty) {
+                db.saveFromRemote(note, rf.id, rf.modified)
+            } else {
+                // both sides changed: keep this device's version, save the other one as a copy
+                val copy = note.copy(id = UUID.randomUUID().toString(), title = note.title.ifBlank { "Untitled" } + " (other device)")
+                db.saveFromRemote(copy, null, null, dirty = true)
+                db.markRemoteInfo(id, rf.id, rf.modified)
+            }
+        }
+        // 3. notes removed on another device
+        for ((id, row) in meta) {
+            if (row.driveId != null && !row.dirty && byName["$id.md"] == null) db.deleteLocalOnly(id)
+        }
+        // 4. push
+        val liveNames = HashSet(byName.keys)
+        for (n in db.dirtyNotes()) {
+            val rowNow = db.syncRows()[n.id]
+            if (n.title.isBlank() && n.body.isBlank() && rowNow?.driveId == null) continue
+            val existing = byName["${n.id}.md"]
+            val saved = if (existing != null) api.update(existing.id, existing.name, NoteFile.format(n))
+            else api.create(folder, "${n.id}.md", NoteFile.format(n))
+            db.markSynced(n.id, saved.id, saved.modified, n.updatedAt)
+            liveNames.add(saved.name)
+        }
+        // 5. notebooks
+        syncNotebooks(api, folder, byName["notebooks.json"])
+        Store.reload()
+    }
+
+    private fun syncNotebooks(api: DriveApi, folder: String, file: DriveApi.RFile?) {
+        val db = Store.database()
+        val local = db.notebooksAll().associateBy { it.id }
+        val remoteRows = HashMap<String, NotesDb.NbRow>()
+        if (file != null) {
+            val arr = JSONArray(api.download(file.id))
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                remoteRows[o.getString("id")] = NotesDb.NbRow(o.getString("id"), o.getString("name"), o.getLong("updated"), o.getBoolean("deleted"))
+            }
+        }
+        val merged = HashMap<String, NotesDb.NbRow>(local)
+        for ((id, r) in remoteRows) { val l = merged[id]; if (l == null || r.updated > l.updated) merged[id] = r }
+        for ((id, r) in merged) if (local[id] != r) db.saveNotebookRow(r)
+        if (merged != remoteRows) {
+            val arr = JSONArray()
+            merged.values.sortedBy { it.id }.forEach {
+                arr.put(JSONObject().put("id", it.id).put("name", it.name).put("updated", it.updated).put("deleted", it.deleted))
+            }
+            if (file != null) api.update(file.id, file.name, arr.toString(), "application/json")
+            else api.create(folder, "notebooks.json", arr.toString(), "application/json")
+        }
+    }
+}

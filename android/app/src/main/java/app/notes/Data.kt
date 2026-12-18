@@ -36,7 +36,7 @@ val LabelColors = listOf(
     0xFFCF4141, 0xFFE2791B, 0xFFE8B90C, 0xFF2F9155, 0xFF257DE0, 0xFF8352C6,
 ).map { Color(it) }
 
-class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 1) {
+class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 2) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE notebooks(id TEXT PRIMARY KEY, name TEXT NOT NULL, " +
@@ -47,11 +47,19 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 1) {
                 "notebook_id TEXT, label INTEGER NOT NULL DEFAULT 0, paper INTEGER NOT NULL DEFAULT 0, " +
                 "favorite INTEGER NOT NULL DEFAULT 0, quick INTEGER NOT NULL DEFAULT 0, " +
                 "locked INTEGER NOT NULL DEFAULT 0, trashed_at INTEGER, " +
-                "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 1)"
+                "created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, dirty INTEGER NOT NULL DEFAULT 1, " +
+                "drive_id TEXT, remote_mod TEXT)"
         )
+        db.execSQL("CREATE TABLE tombstones(drive_id TEXT PRIMARY KEY)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE notes ADD COLUMN drive_id TEXT")
+            db.execSQL("ALTER TABLE notes ADD COLUMN remote_mod TEXT")
+            db.execSQL("CREATE TABLE IF NOT EXISTS tombstones(drive_id TEXT PRIMARY KEY)")
+        }
+    }
 
     fun allNotes(): List<Note> {
         val out = ArrayList<Note>()
@@ -81,24 +89,90 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 1) {
     }
 
     fun save(n: Note) {
-        val v = ContentValues()
-        v.put("id", n.id)
-        v.put("title", n.title)
-        v.put("body", n.body)
-        v.put("notebook_id", n.notebookId)
-        v.put("label", n.label)
-        v.put("paper", n.paper)
-        v.put("favorite", if (n.favorite) 1 else 0)
-        v.put("quick", if (n.quick) 1 else 0)
-        v.put("trashed_at", n.trashedAt)
-        v.put("created_at", n.createdAt)
-        v.put("updated_at", n.updatedAt)
-        v.put("dirty", 1)
-        writableDatabase.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+        writableDatabase.execSQL(
+            "INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,dirty) " +
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,1) ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, " +
+                "notebook_id=excluded.notebook_id, label=excluded.label, paper=excluded.paper, favorite=excluded.favorite, " +
+                "quick=excluded.quick, trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, dirty=1",
+            arrayOf<Any?>(
+                n.id, n.title, n.body, n.notebookId, n.label, n.paper,
+                if (n.favorite) 1 else 0, if (n.quick) 1 else 0, n.trashedAt, n.createdAt, n.updatedAt,
+            ),
+        )
     }
 
     fun deleteNote(id: String) {
-        writableDatabase.delete("notes", "id = ?", arrayOf(id))
+        val db = writableDatabase
+        db.rawQuery("SELECT drive_id FROM notes WHERE id = ?", arrayOf(id)).use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) db.execSQL("INSERT OR IGNORE INTO tombstones(drive_id) VALUES(?)", arrayOf<Any?>(c.getString(0)))
+        }
+        db.delete("notes", "id = ?", arrayOf(id))
+    }
+
+    // ----- sync helpers -----
+    data class SyncRow(val driveId: String?, val remoteMod: String?, val dirty: Boolean)
+
+    fun syncRows(): Map<String, SyncRow> {
+        val out = HashMap<String, SyncRow>()
+        readableDatabase.rawQuery("SELECT id,drive_id,remote_mod,dirty FROM notes", null).use { c ->
+            while (c.moveToNext()) out[c.getString(0)] = SyncRow(
+                if (c.isNull(1)) null else c.getString(1), if (c.isNull(2)) null else c.getString(2), c.getInt(3) == 1,
+            )
+        }
+        return out
+    }
+
+    fun dirtyNotes(): List<Note> = allNotes().let { all ->
+        val dirty = syncRows().filter { it.value.dirty }.keys
+        all.filter { it.id in dirty }
+    }
+
+    fun saveFromRemote(n: Note, driveId: String?, remoteMod: String?, dirty: Boolean = false) {
+        val v = ContentValues()
+        v.put("id", n.id); v.put("title", n.title); v.put("body", n.body); v.put("notebook_id", n.notebookId)
+        v.put("label", n.label); v.put("paper", n.paper); v.put("favorite", if (n.favorite) 1 else 0)
+        v.put("quick", if (n.quick) 1 else 0); v.put("trashed_at", n.trashedAt)
+        v.put("created_at", n.createdAt); v.put("updated_at", n.updatedAt)
+        v.put("dirty", if (dirty) 1 else 0); v.put("drive_id", driveId); v.put("remote_mod", remoteMod)
+        writableDatabase.insertWithOnConflict("notes", null, v, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun markRemoteInfo(id: String, driveId: String, remoteMod: String) {
+        writableDatabase.execSQL("UPDATE notes SET drive_id = ?, remote_mod = ? WHERE id = ?", arrayOf<Any?>(driveId, remoteMod, id))
+    }
+
+    /** Clears the dirty flag only if the note was not edited again while it was uploading. */
+    fun markSynced(id: String, driveId: String, remoteMod: String, updatedAt: Long) {
+        writableDatabase.execSQL(
+            "UPDATE notes SET drive_id = ?, remote_mod = ?, dirty = CASE WHEN updated_at = ? THEN 0 ELSE 1 END WHERE id = ?",
+            arrayOf<Any?>(driveId, remoteMod, updatedAt, id),
+        )
+    }
+
+    fun deleteLocalOnly(id: String) { writableDatabase.delete("notes", "id = ?", arrayOf(id)) }
+
+    fun tombstones(): List<String> {
+        val out = ArrayList<String>()
+        readableDatabase.rawQuery("SELECT drive_id FROM tombstones", null).use { c -> while (c.moveToNext()) out.add(c.getString(0)) }
+        return out
+    }
+
+    fun clearTombstone(driveId: String) { writableDatabase.delete("tombstones", "drive_id = ?", arrayOf(driveId)) }
+
+    data class NbRow(val id: String, val name: String, val updated: Long, val deleted: Boolean)
+
+    fun notebooksAll(): List<NbRow> {
+        val out = ArrayList<NbRow>()
+        readableDatabase.rawQuery("SELECT id,name,updated_at,deleted FROM notebooks", null).use { c ->
+            while (c.moveToNext()) out.add(NbRow(c.getString(0), c.getString(1), c.getLong(2), c.getInt(3) == 1))
+        }
+        return out
+    }
+
+    fun saveNotebookRow(r: NbRow) {
+        val v = ContentValues()
+        v.put("id", r.id); v.put("name", r.name); v.put("updated_at", r.updated); v.put("deleted", if (r.deleted) 1 else 0)
+        writableDatabase.insertWithOnConflict("notebooks", null, v, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
     fun allNotebooks(): List<Notebook> {
@@ -127,6 +201,7 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 1) {
 
 object Store {
     private var db: NotesDb? = null
+    fun database(): NotesDb = db!!
 
     var notes by mutableStateOf(emptyList<Note>())
         private set
@@ -140,7 +215,12 @@ object Store {
         }
     }
 
-    private fun reload() {
+    private fun changed() {
+        reload()
+        Sync.kick()
+    }
+
+    fun reload() {
         val d = db ?: return
         notes = d.allNotes()
         notebooks = d.allNotebooks()
@@ -156,13 +236,13 @@ object Store {
             trashedAt = null, createdAt = now, updatedAt = now,
         )
         db?.save(n)
-        reload()
+        changed()
         return n
     }
 
     fun update(n: Note) {
         db?.save(n.copy(updatedAt = System.currentTimeMillis()))
-        reload()
+        changed()
     }
 
     fun trash(id: String) {
@@ -175,21 +255,21 @@ object Store {
 
     fun deleteForever(id: String) {
         db?.deleteNote(id)
-        reload()
+        changed()
     }
 
     fun emptyTrash() {
         notes.filter { it.trashedAt != null }.forEach { db?.deleteNote(it.id) }
-        reload()
+        changed()
     }
 
     fun addNotebook(name: String) {
         db?.saveNotebook(Notebook(UUID.randomUUID().toString(), name.trim()))
-        reload()
+        changed()
     }
 
     fun deleteNotebook(id: String) {
         db?.deleteNotebook(id)
-        reload()
+        changed()
     }
 }

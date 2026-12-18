@@ -45,6 +45,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalDrawerSheet
@@ -65,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
@@ -180,6 +182,8 @@ private fun Home(onOpen: (String) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var searching by rememberSaveable { mutableStateOf(false) }
     var newNotebook by remember { mutableStateOf(false) }
+    var syncSheet by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var trashTarget by remember { mutableStateOf<Note?>(null) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -236,6 +240,11 @@ private fun Home(onOpen: (String) -> Unit) {
                 DrawerRow("New notebook", false, accent = true) { scope.launch { drawer.close() }; newNotebook = true }
                 Spacer(Modifier.height(10.dp))
                 DrawerRow("Trash", section == "trash") { go("trash") }
+                HorizontalDivider(Modifier.padding(vertical = 10.dp, horizontal = 24.dp), color = Color(0xFF2A313B))
+                DrawerRow(
+                    if (Sync.signedIn) "Google Drive: ${Sync.status}" else "Sign in to sync",
+                    false, accent = !Sync.signedIn,
+                ) { scope.launch { drawer.close() }; syncSheet = true }
             }
         },
     ) {
@@ -320,6 +329,32 @@ private fun Home(onOpen: (String) -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         PillButton("Restore", filled = true) { Store.restore(n.id); trashTarget = null }
                         PillButton("Delete forever", filled = false, color = Danger) { Store.deleteForever(n.id); trashTarget = null }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+
+            if (syncSheet) {
+                Sheet(onDismiss = { syncSheet = false }) {
+                    SheetTitle("Google Drive sync")
+                    if (!Sync.signedIn) {
+                        Text(
+                            "Sign in to keep your notes in step with your Mac. They are saved as Markdown files in a folder named Notes in your Drive.",
+                            color = Muted, fontSize = 15.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(Sync.status, color = Muted, fontSize = 13.sp)
+                        Spacer(Modifier.height(18.dp))
+                        PillButton("Continue with Google", filled = true) { scope.launch { Sync.signIn(context) } }
+                    } else {
+                        Text(Sync.email ?: "Signed in", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(if (Sync.syncing) "Syncing…" else Sync.status, color = Muted, fontSize = 14.sp)
+                        Spacer(Modifier.height(18.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PillButton("Sync now", filled = true) { scope.launch { Sync.syncNow(context) } }
+                            PillButton("Sign out", filled = false, color = Danger) { Sync.signOut(); syncSheet = false }
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
