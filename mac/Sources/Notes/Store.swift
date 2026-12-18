@@ -46,4 +46,14 @@ final class Store: ObservableObject {
         changed()
     }
     func deleteNotebook(_ id: String) { db.deleteNotebook(id); changed() }
+    func setNotebookLocked(_ id: String, _ locked: Bool) {
+        guard var nb = notebooks.first(where: { $0.id == id }) else { return }
+        nb.locked = locked
+        db.saveNotebook(nb)
+        changed()
+    }
+    /// A note is locked on its own or because its notebook is.
+    func isLocked(_ n: Note) -> Bool {
+        n.locked || (n.notebookId.flatMap { id in notebooks.first { $0.id == id }?.locked } ?? false)
+    }
 }

@@ -19,7 +19,7 @@ fun NotesApp() {
         if (n != null && Gate.isLocked(n)) Gate.require("Unlock note") { unlocked = id; screen = "editor:$id" }
         else { unlocked = id; screen = "editor:$id" }
     }
-    val signIn = !Sync.signedIn && !ThemeState.skippedSignIn
+    val signIn = !Sync.signedIn
 
     // Notes stay in the trash for 30 days, then they go for good.
     LaunchedEffect(Unit) {
@@ -27,8 +27,8 @@ fun NotesApp() {
         Store.notes.filter { (it.trashedAt ?: Long.MAX_VALUE) < cutoff }.forEach { Store.deleteForever(it.id) }
     }
 
-    if (signIn && screen == "home") {
-        SignInScreen(onSkip = { ThemeState.skipSignIn() })
+    if (signIn && (screen == "home" || screen == "settings")) {
+        SignInScreen()
         return
     }
 

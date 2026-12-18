@@ -14,7 +14,7 @@ final class Database {
         sqlite3_open(dir.appendingPathComponent("notes.db").path, &db)
         run("""
         CREATE TABLE IF NOT EXISTS notebooks(id TEXT PRIMARY KEY, name TEXT NOT NULL,
-          updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0)
+          updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, locked INTEGER NOT NULL DEFAULT 0)
         """)
         run("""
         CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL,
@@ -27,6 +27,8 @@ final class Database {
         // older databases: add the sync columns (fails harmlessly if they already exist)
         run("ALTER TABLE notes ADD COLUMN drive_id TEXT")
         run("ALTER TABLE notes ADD COLUMN remote_mod TEXT")
+        run("ALTER TABLE notes ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
+        run("ALTER TABLE notebooks ADD COLUMN locked INTEGER NOT NULL DEFAULT 0")
         run("CREATE TABLE IF NOT EXISTS tombstones(drive_id TEXT PRIMARY KEY)")
     }
 
@@ -67,7 +69,7 @@ final class Database {
     func allNotes() -> [Note] {
         var out: [Note] = []
         query("""
-        SELECT id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at
+        SELECT id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked
         FROM notes ORDER BY updated_at DESC
         """) { s in
             out.append(Note(
@@ -76,7 +78,8 @@ final class Database {
                 label: Int(sqlite3_column_int64(s, 4)), paper: Int(sqlite3_column_int64(s, 5)),
                 favorite: sqlite3_column_int64(s, 6) == 1, quick: sqlite3_column_int64(s, 7) == 1,
                 trashedAt: sqlite3_column_type(s, 8) == SQLITE_NULL ? nil : sqlite3_column_int64(s, 8),
-                createdAt: sqlite3_column_int64(s, 9), updatedAt: sqlite3_column_int64(s, 10)
+                createdAt: sqlite3_column_int64(s, 9), updatedAt: sqlite3_column_int64(s, 10),
+                locked: sqlite3_column_int64(s, 11) == 1
             ))
         }
         return out
@@ -84,12 +87,12 @@ final class Database {
 
     func save(_ n: Note) {
         run("""
-        INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,dirty)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,1)
+        INSERT INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,trashed_at,created_at,updated_at,locked,dirty)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)
         ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body, notebook_id=excluded.notebook_id,
           label=excluded.label, paper=excluded.paper, favorite=excluded.favorite, quick=excluded.quick,
-          trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, dirty=1
-        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.trashedAt, n.createdAt, n.updatedAt])
+          trashed_at=excluded.trashed_at, updated_at=excluded.updated_at, locked=excluded.locked, dirty=1
+        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.trashedAt, n.createdAt, n.updatedAt, n.locked])
     }
 
     func deleteNote(_ id: String) {
@@ -120,8 +123,8 @@ final class Database {
     func saveFromRemote(_ n: Note, driveId: String?, remoteMod: String?, dirty: Bool = false) {
         run("""
         INSERT OR REPLACE INTO notes(id,title,body,notebook_id,label,paper,favorite,quick,locked,trashed_at,created_at,updated_at,dirty,drive_id,remote_mod)
-        VALUES(?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)
-        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.trashedAt, n.createdAt, n.updatedAt, dirty, driveId, remoteMod])
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, [n.id, n.title, n.body, n.notebookId, n.label, n.paper, n.favorite, n.quick, n.locked, n.trashedAt, n.createdAt, n.updatedAt, dirty, driveId, remoteMod])
     }
 
     func markRemoteInfo(_ id: String, driveId: String, remoteMod: String) {
@@ -144,30 +147,30 @@ final class Database {
 
     func clearTombstone(_ id: String) { run("DELETE FROM tombstones WHERE drive_id = ?", [id]) }
 
-    struct NbRow: Equatable { var id: String; var name: String; var updated: Int64; var deleted: Bool }
+    struct NbRow: Equatable { var id: String; var name: String; var updated: Int64; var deleted: Bool; var locked: Bool = false }
 
     func notebooksAll() -> [NbRow] {
         var out: [NbRow] = []
-        query("SELECT id,name,updated_at,deleted FROM notebooks") { s in
-            out.append(NbRow(id: text(s, 0), name: text(s, 1), updated: sqlite3_column_int64(s, 2), deleted: sqlite3_column_int64(s, 3) == 1))
+        query("SELECT id,name,updated_at,deleted,locked FROM notebooks") { s in
+            out.append(NbRow(id: text(s, 0), name: text(s, 1), updated: sqlite3_column_int64(s, 2), deleted: sqlite3_column_int64(s, 3) == 1, locked: sqlite3_column_int64(s, 4) == 1))
         }
         return out
     }
 
     func saveNotebookRow(_ r: NbRow) {
-        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted) VALUES(?,?,?,?)", [r.id, r.name, r.updated, r.deleted])
+        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted,locked) VALUES(?,?,?,?,?)", [r.id, r.name, r.updated, r.deleted, r.locked])
     }
 
     func allNotebooks() -> [Notebook] {
         var out: [Notebook] = []
-        query("SELECT id,name FROM notebooks WHERE deleted = 0 ORDER BY name COLLATE NOCASE") { s in
-            out.append(Notebook(id: text(s, 0), name: text(s, 1)))
+        query("SELECT id,name,locked FROM notebooks WHERE deleted = 0 ORDER BY name COLLATE NOCASE") { s in
+            out.append(Notebook(id: text(s, 0), name: text(s, 1), locked: sqlite3_column_int64(s, 2) == 1))
         }
         return out
     }
 
     func saveNotebook(_ nb: Notebook) {
-        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted) VALUES(?,?,?,0)", [nb.id, nb.name, nowMs()])
+        run("INSERT OR REPLACE INTO notebooks(id,name,updated_at,deleted,locked) VALUES(?,?,?,0,?)", [nb.id, nb.name, nowMs(), nb.locked])
     }
 
     func deleteNotebook(_ id: String) {

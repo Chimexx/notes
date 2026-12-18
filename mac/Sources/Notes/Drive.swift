@@ -118,6 +118,7 @@ enum NoteFile {
         s += "paper: \(n.paper)\n"
         s += "favorite: \(n.favorite)\n"
         s += "quick: \(n.quick)\n"
+        s += "locked: \(n.locked)\n"
         s += "trashed: \(n.trashedAt.map(String.init) ?? "")\n"
         s += "created: \(n.createdAt)\n"
         s += "updated: \(n.updatedAt)\n"
@@ -149,6 +150,7 @@ enum NoteFile {
             label: Int(m["label"] ?? "") ?? 0, paper: Int(m["paper"] ?? "") ?? 0,
             favorite: m["favorite"] == "true", quick: m["quick"] == "true",
             trashedAt: Int64(m["trashed"] ?? ""),
-            createdAt: Int64(m["created"] ?? "") ?? now, updatedAt: Int64(m["updated"] ?? "") ?? now)
+            createdAt: Int64(m["created"] ?? "") ?? now, updatedAt: Int64(m["updated"] ?? "") ?? now,
+            locked: m["locked"] == "true")
     }
 }

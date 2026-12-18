@@ -283,7 +283,7 @@ fun SettingsScreen(onBack: () -> Unit) {
 // ---------- Sign in ----------
 
 @Composable
-fun SignInScreen(onSkip: () -> Unit) {
+fun SignInScreen() {
     val pal = LocalPal.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -308,10 +308,6 @@ fun SignInScreen(onSkip: () -> Unit) {
                 Text(Sync.status, color = pal.danger, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 12.dp))
             }
             Text("Notes can only open the files it creates in your Drive.", color = pal.muted, fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
-            val skip = remember { MutableInteractionSource() }
-            Box(Modifier.padding(top = 6.dp).height(44.dp).pressScale(skip).clickable(interactionSource = skip, indication = null, onClick = onSkip).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                Text("Not now", color = pal.muted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            }
         }
     }
 }

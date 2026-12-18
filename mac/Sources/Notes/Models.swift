@@ -12,11 +12,13 @@ struct Note: Identifiable, Equatable {
     var trashedAt: Int64?
     var createdAt: Int64
     var updatedAt: Int64
+    var locked: Bool = false
 }
 
 struct Notebook: Identifiable, Equatable {
     var id: String
     var name: String
+    var locked: Bool = false
 }
 
 extension Color {

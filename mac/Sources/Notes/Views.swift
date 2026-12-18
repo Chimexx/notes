@@ -17,13 +17,14 @@ func visibleNotes(_ store: Store, _ section: NavSection, colorFilter: Int, query
         case .all: inSection = n.trashedAt == nil
         case .favorites: inSection = n.trashedAt == nil && n.favorite
         case .quick: inSection = n.trashedAt == nil && n.quick
-        case .locked, .attachments: inSection = false   // arrive with locking and attachments
+        case .locked: inSection = n.trashedAt == nil && store.isLocked(n)
+        case .attachments: inSection = false   // arrives with attachments
         case .notebook(let id): inSection = n.trashedAt == nil && n.notebookId == id
         }
         let matchesColor = colorFilter == 0 || n.label == colorFilter
         let matchesQuery = query.isEmpty
             || n.title.localizedCaseInsensitiveContains(query)
-            || n.body.localizedCaseInsensitiveContains(query)
+            || (!store.isLocked(n) && n.body.localizedCaseInsensitiveContains(query))
         return inSection && matchesColor && matchesQuery
     }
 }
@@ -78,18 +79,27 @@ struct ContentView: View {
     @Local private var showSettings = false
     @ObservedObject private var theme = ThemeStore.shared
 
+    /// Opens a note, asking for Touch ID or the Mac password first when it is locked.
+    private func openNote(_ id: String) {
+        if let n = store.note(id), store.isLocked(n) {
+            Gate.require("Unlock this note") { openId = id }
+        } else {
+            openId = id
+        }
+    }
+
     var body: some View {
         let editing = openId != nil && store.note(openId ?? "") != nil
         HStack(spacing: 0) {
             if editing {
                 Rail(section: $section, openId: $openId, showSync: $showSync, showSettings: $showSettings)
-                NoteListColumn(store: store, section: section, openId: $openId)
+                NoteListColumn(store: store, section: section, openId: $openId, open: { openNote($0) })
                 EditorView(store: store, id: openId ?? "") { openId = nil }
                     .id(openId ?? "")
             } else {
                 Sidebar(store: store, section: $section, openId: $openId,
                         showSync: $showSync, showNewNotebook: $showNewNotebook, showSettings: $showSettings)
-                Library(store: store, section: section) { openId = $0 }
+                Library(store: store, section: section) { openNote($0) }
             }
         }
         .background(AppBackground())
@@ -198,10 +208,20 @@ struct Sidebar: View {
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(store.notebooks) { nb in
-                        NavRow(g: .book, title: nb.name,
+                        NavRow(g: nb.locked ? .lock : .book, title: nb.name,
                                count: live.filter { $0.notebookId == nb.id }.count,
-                               selected: section == .notebook(nb.id)) { section = .notebook(nb.id) }
+                               selected: section == .notebook(nb.id)) {
+                            if nb.locked { Gate.require("Unlock the notebook \(nb.name)") { section = .notebook(nb.id) } }
+                            else { section = .notebook(nb.id) }
+                        }
                             .contextMenu {
+                                if nb.locked {
+                                    Button("Remove notebook lock") {
+                                        Gate.require("Remove the lock from \(nb.name)") { store.setNotebookLocked(nb.id, false) }
+                                    }
+                                } else if Gate.available() {
+                                    Button("Lock notebook") { store.setNotebookLocked(nb.id, true) }
+                                }
                                 Button("Delete notebook") {
                                     if section == .notebook(nb.id) { section = .all }
                                     store.deleteNotebook(nb.id)
@@ -330,12 +350,13 @@ struct NoteTile: View {
     var delay: Double = 0
     var selecting = false
     var isSelected = false
+    var locked = false
     let action: () -> Void
     @Local private var hover = false
     @Local private var shown = false
 
     var body: some View {
-        let paper = Palette.paper[note.paper % Palette.paper.count]
+        let paper = locked ? Color(hex: 0xD9DEE7) : Palette.paper[note.paper % Palette.paper.count]
         let labelled = note.label > 0
         let fold: CGFloat = hover ? 36 : 26
         Button(action: action) {
@@ -346,6 +367,10 @@ struct NoteTile: View {
                         FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : Color.black.opacity(0.13))
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     }
+                    if locked {
+                        Glyph(g: .lock, size: 30, color: Palette.paperInk)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
                     Text(plainPreview(note.body))
                         .font(.system(size: 12))
                         .lineSpacing(3)
@@ -355,6 +380,7 @@ struct NoteTile: View {
                         .padding(.trailing, 30)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .clipped()
+                    }
                 }
                 .frame(height: height)
                 .overlay(alignment: .topLeading) {
@@ -471,7 +497,7 @@ struct Library: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columns), spacing: 16) {
             ForEach(Array(notes.enumerated()), id: \.element.id) { i, n in
                 NoteTile(note: n, height: height, delay: Double(min(i, 24)) * 0.025,
-                         selecting: selecting, isSelected: selected.contains(n.id)) {
+                         selecting: selecting, isSelected: selected.contains(n.id), locked: store.isLocked(n)) {
                     if selecting {
                         if selected.contains(n.id) { selected.remove(n.id) } else { selected.insert(n.id) }
                     } else {
@@ -711,6 +737,7 @@ struct NoteListColumn: View {
     @ObservedObject var store: Store
     let section: NavSection
     @Binding var openId: String?
+    let open: (String) -> Void
 
     var body: some View {
         let notes = visibleNotes(store, section, colorFilter: 0, query: "").sorted { $0.updatedAt > $1.updatedAt }
@@ -726,7 +753,7 @@ struct NoteListColumn: View {
             .padding(.leading, 6).padding(.trailing, 8).padding(.top, 30).padding(.bottom, 6)
             ScrollView {
                 VStack(spacing: 2) {
-                    ForEach(notes) { n in ListRow(note: n, selected: n.id == openId) { openId = n.id } }
+                    ForEach(notes) { n in ListRow(note: n, locked: store.isLocked(n), selected: n.id == openId) { open(n.id) } }
                 }
                 .padding(.horizontal, 8).padding(.bottom, 12)
             }
@@ -738,6 +765,7 @@ struct NoteListColumn: View {
 
     private struct ListRow: View {
         let note: Note
+        let locked: Bool
         let selected: Bool
         let action: () -> Void
         @Local private var hover = false
@@ -749,10 +777,11 @@ struct NoteListColumn: View {
                         Text(note.title.isEmpty ? "Untitled" : note.title)
                             .font(.system(size: 14, weight: .semibold)).lineLimit(1)
                         Spacer(minLength: 0)
+                        if locked { Glyph(g: .lock, size: 13, color: Mac.muted) }
                         if note.favorite { Glyph(g: .star, size: 13, color: Palette.gold, fill: true) }
                         if note.label > 0 { Circle().fill(Palette.labels[note.label - 1]).frame(width: 9, height: 9) }
                     }
-                    Text("\(dateText(note.updatedAt))   \(plainPreview(note.body).replacingOccurrences(of: "\n", with: " "))")
+                    Text(locked ? "\(dateText(note.updatedAt))   Locked" : "\(dateText(note.updatedAt))   \(plainPreview(note.body).replacingOccurrences(of: "\n", with: " "))")
                         .font(.system(size: 12)).foregroundStyle(Mac.muted).lineLimit(1)
                 }
                 .foregroundStyle(Palette.ink)
@@ -882,6 +911,14 @@ struct EditorView: View {
         return VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 4) {
                 IconButton(g: .star, tint: fav ? Palette.gold : Palette.ink, fill: fav, help: "Favorite") { edit { $0.favorite.toggle() } }
+                IconButton(g: .lock, tint: (n?.locked ?? false) ? Palette.blue : Palette.ink,
+                           help: (n?.locked ?? false) ? "Remove lock" : "Lock note") {
+                    if n?.locked ?? false {
+                        Gate.require("Remove the lock from this note") { edit { $0.locked = false } }
+                    } else if Gate.available() {
+                        edit { $0.locked = true }
+                    }
+                }
                 IconButton(g: .up, help: "Export as .md", action: exportMarkdown)
                 IconButton(g: .trash, help: "Move to Trash") {
                     pending?.cancel(); save(); store.trash(id); onClose()
