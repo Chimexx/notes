@@ -182,9 +182,11 @@ struct Sidebar: View {
         }
         for f in files {
             guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
+            var fmTitle: String? = nil
             var n = store.create(notebookId: notebookId(section))
             n.title = f.deletingPathExtension().lastPathComponent
-            n.body = text.replacingOccurrences(of: "\r\n", with: "\n")
+            n.body = tidyMarkdown(text, title: &fmTitle)
+            if let t = fmTitle { n.title = t }
             if let first = n.body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first, first.hasPrefix("# ") {
                 n.title = String(first.dropFirst(2)).trimmingCharacters(in: .whitespaces)
                 n.body = String(n.body.drop(while: { $0 != "\n" }).drop(while: { $0 == "\n" }))
@@ -416,7 +418,7 @@ struct NoteTile: View {
                         .foregroundStyle(Palette.cardText)
                         .multilineTextAlignment(.leading)
                         .padding(.leading, 12).padding(.top, 12).padding(.bottom, 10)
-                        .padding(.trailing, 30)
+                        .padding(.trailing, 46)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .clipped()
                     }
@@ -635,11 +637,11 @@ struct Library: View {
     private func selectionBar(_ notes: [Note]) -> some View {
         let none = selected.isEmpty
         return HStack(spacing: 6) {
-            Button(action: { selected = Set(notes.map { $0.id }) }) {
-                Text("\(selected.count) selected").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
-                    .padding(.horizontal, 12).frame(height: 40)
+            Text("\(selected.count) selected").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
+                .padding(.horizontal, 12).frame(height: 40)
+            BarAction(g: .check, title: (!notes.isEmpty && selected.count == notes.count) ? "Select none" : "Select all", disabled: notes.isEmpty) {
+                selected = (selected.count == notes.count) ? [] : Set(notes.map { $0.id })
             }
-            .buttonStyle(PressStyle()).help("Select all")
             if section == .trash {
                 BarAction(g: .redo, title: "Restore", disabled: none) {
                     for id in selected { store.restore(id) }
@@ -906,6 +908,7 @@ struct EditorView: View {
                     IconButton(g: .list, tint: Palette.paperInk, help: "List") { actions.prefix("- ") }
                     textTool("H") { actions.prefix("# ") }
                     textTool("B", bold: true) { actions.wrap("**") }
+                    IconButton(g: .code, tint: Palette.paperInk, help: "Code") { actions.code() }
                     Spacer()
                     IconButton(g: .undo, tint: Palette.paperInk, help: "Undo") { actions.undo() }
                     IconButton(g: .redo, tint: Palette.paperInk, help: "Redo") { actions.redo() }
@@ -1035,4 +1038,22 @@ func focusTitleField() {
         return nil
     }
     if let f = find(root) { f.window?.makeFirstResponder(f) }
+}
+
+
+/// Cleans converted Markdown: line endings, front matter (its title is returned), <br> tags and trailing backslashes.
+func tidyMarkdown(_ text: String, title: inout String?) -> String {
+    var t = text.replacingOccurrences(of: "\r\n", with: "\n")
+    if t.hasPrefix("\u{FEFF}") { t.removeFirst() }
+    if t.hasPrefix("---\n"), let end = t.range(of: "\n---", range: t.index(t.startIndex, offsetBy: 3)..<t.endIndex) {
+        let head = String(t[t.startIndex..<end.lowerBound])
+        if let r = head.range(of: "(?m)^title:\\s*[\"']?(.+?)[\"']?\\s*$", options: .regularExpression) {
+            title = String(head[r]).replacingOccurrences(of: "^title:\\s*[\"']?", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "[\"']?\\s*$", with: "", options: .regularExpression)
+        }
+        t = String(t[end.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
+    }
+    t = t.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
+    t = t.replacingOccurrences(of: "\\\\\n", with: "\n")
+    return t
 }

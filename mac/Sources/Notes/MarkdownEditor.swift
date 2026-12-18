@@ -14,6 +14,25 @@ final class EditorActions: ObservableObject {
         tv.window?.makeFirstResponder(tv)
     }
 
+    /// Code button: backticks around the selection, or a fenced block when it spans lines or the line is empty.
+    func code() {
+        guard let tv = textView else { return }
+        let ns = tv.string as NSString
+        let r = tv.selectedRange()
+        let sel = ns.substring(with: r)
+        let lr = ns.lineRange(for: NSRange(location: r.location, length: 0))
+        let blank = ns.substring(with: lr).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if sel.contains("\n") || (r.length == 0 && blank) {
+            let before = (r.location > 0 && ns.character(at: r.location - 1) != 10) ? "\n" : ""
+            let inner = (sel.isEmpty || sel.hasSuffix("\n")) ? sel : sel + "\n"
+            tv.insertText(before + "```\n" + inner + "```\n", replacementRange: r)
+            if sel.isEmpty { tv.setSelectedRange(NSRange(location: r.location + before.count + 4, length: 0)) }
+            tv.window?.makeFirstResponder(tv)
+        } else {
+            wrap("`")
+        }
+    }
+
     func undo() { textView?.undoManager?.undo() }
     func redo() { textView?.undoManager?.redo() }
 
@@ -170,12 +189,33 @@ struct MarkdownEditor: NSViewRepresentable {
             storage.addAttributes([.font: NSFont.systemFont(ofSize: 0.1), .foregroundColor: NSColor.clear], range: r)
         }
         func onCaretLine(_ r: NSRange) -> Bool { NSIntersectionRange(r, caretLine).length > 0 || NSLocationInRange(caret, r) }
+        let mono = NSFont.monospacedSystemFont(ofSize: 15, weight: .regular)
+        let codeBg = ink.withAlphaComponent(0.07)
+        var inFence = false
+        var fenceRanges: [NSRange] = []
+        // A backslash before punctuation is an escape: those pairs are blanked out when matching, and the backslash is hidden.
+        let escPattern = "\\\\([\\\\`*_{}\\[\\]()#+\\-.!|<>~])"
+        let escRe = try? NSRegularExpression(pattern: escPattern)
+        let scan = escRe?.stringByReplacingMatches(in: storage.string, range: full, withTemplate: "  ") ?? storage.string
         storage.beginEditing()
         storage.setAttributes([.font: base, .foregroundColor: ink, .paragraphStyle: lineStyle], range: full)
 
         ns.enumerateSubstrings(in: full, options: .byLines) { sub, r, _, _ in
             guard let line = sub else { return }
             let l = line as NSString
+            if line.range(of: "^\\s*```", options: .regularExpression) != nil {
+                inFence.toggle()
+                fenceRanges.append(r)
+                storage.addAttributes([.font: mono, .foregroundColor: dim, .backgroundColor: codeBg], range: r)
+                let tick = l.range(of: "```")
+                if !onCaretLine(NSRange(location: r.location, length: r.length + 1)) { hide(NSRange(location: r.location + tick.location, length: 3)) }
+                return
+            }
+            if inFence {
+                fenceRanges.append(r)
+                storage.addAttributes([.font: mono, .backgroundColor: codeBg], range: r)
+                return
+            }
             if line.range(of: "^\\s*-{3,}\\s*$", options: .regularExpression) != nil {
                 if onCaretLine(NSRange(location: r.location, length: r.length + 1)) {
                     storage.addAttribute(.foregroundColor, value: dim, range: r)
@@ -208,7 +248,8 @@ struct MarkdownEditor: NSViewRepresentable {
 
         func apply(_ pattern: String, _ attrs: [NSAttributedString.Key: Any], marker: Int = 0) {
             guard let re = try? NSRegularExpression(pattern: pattern) else { return }
-            for m in re.matches(in: storage.string, range: full) {
+            for m in re.matches(in: scan, range: full) {
+                if fenceRanges.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) { continue }
                 storage.addAttributes(attrs, range: m.range)
                 if marker > 0 && !onCaretLine(m.range) {
                     hide(NSRange(location: m.range.location, length: marker))
@@ -221,6 +262,25 @@ struct MarkdownEditor: NSViewRepresentable {
               [.font: NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask)], marker: 1)
         apply("`[^`\\n]+`", [.font: NSFont.monospacedSystemFont(ofSize: 15, weight: .regular),
                               .backgroundColor: ink.withAlphaComponent(0.08)], marker: 1)
+        apply("~~[^~\\n]+~~", [.strikethroughStyle: NSUnderlineStyle.single.rawValue], marker: 2)
+        if let linkRe = try? NSRegularExpression(pattern: "(?<!!)\\[([^\\]\\n]+)\\]\\(([^)\\n]+)\\)") {
+            for m in linkRe.matches(in: scan, range: full) {
+                if fenceRanges.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) { continue }
+                let t = m.range(at: 1)
+                storage.addAttributes([.foregroundColor: accent, .underlineStyle: NSUnderlineStyle.single.rawValue], range: t)
+                if !onCaretLine(m.range) {
+                    hide(NSRange(location: m.range.location, length: 1))
+                    let tail = t.location + t.length
+                    hide(NSRange(location: tail, length: m.range.location + m.range.length - tail))
+                }
+            }
+        }
+        if let escRe = escRe {
+            for m in escRe.matches(in: storage.string, range: full) {
+                if fenceRanges.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) { continue }
+                if !onCaretLine(m.range) { hide(NSRange(location: m.range.location, length: 1)) }
+            }
+        }
         storage.endEditing()
     }
 }

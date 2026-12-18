@@ -60,25 +60,35 @@ enum Palette {
 
 func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
-/// Plain-text preview of Markdown for note cards.
+/// Plain-text preview of Markdown for note cards: no markers, escapes, links or fences.
 func plainPreview(_ md: String) -> String {
-    md.components(separatedBy: "\n").map { line -> String in
-        var l = line
-        let rules: [(String, String)] = [
-            ("^\\s*[-*] \\[ \\] ", "\u{2610} "),
-            ("^\\s*[-*] \\[[xX]\\] ", "\u{2611} "),
-            ("^\\s*[-*] ", "\u{2022} "),
-            ("^#{1,6}\\s+", ""),
-            ("^>\\s?", ""),
-            ("\\*\\*", ""),
-            ("`", ""),
-            ("\\*(.+?)\\*", "$1"),
-        ]
+    var inFence = false
+    var out: [String] = []
+    let rules: [(String, String)] = [
+        ("^\\s*[-*+] \\[ \\] ", "\u{2610} "),
+        ("^\\s*[-*+] \\[[xX]\\] ", "\u{2611} "),
+        ("^\\s*[-*+] ", "\u{2022} "),
+        ("^#{1,6}\\s+", ""),
+        ("^>\\s?", ""),
+        ("!\\[([^\\]]*)\\]\\([^)]*\\)", "$1"),
+        ("\\[([^\\]]+)\\]\\([^)]*\\)", "$1"),
+        ("\\*\\*", ""),
+        ("__", ""),
+        ("~~", ""),
+        ("`", ""),
+        ("(?<![*\\w])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![*\\w])", "$1"),
+    ]
+    for raw in md.components(separatedBy: "\n") {
+        if raw.range(of: "^\\s*```", options: .regularExpression) != nil { inFence.toggle(); continue }
+        if inFence { out.append(raw); continue }
+        if raw.range(of: "^\\s*-{3,}\\s*$", options: .regularExpression) != nil { continue }
+        var l = raw.replacingOccurrences(of: "\\\\([\\\\`*_{}\\[\\]()#+\\-.!|<>~])", with: "\u{1}$1", options: .regularExpression)
         for (pattern, template) in rules {
             l = l.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
-        return l
-    }.joined(separator: "\n")
+        out.append(l.replacingOccurrences(of: "\u{1}", with: ""))
+    }
+    return out.joined(separator: "\n")
 }
 
 /// Colours taken from the Mac design.
