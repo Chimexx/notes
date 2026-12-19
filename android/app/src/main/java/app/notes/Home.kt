@@ -700,7 +700,7 @@ private fun TopBar(
                         contentAlignment = Alignment.Center,
                     ) { Glyph(G.Menu, pal.text, 22.dp, menuPressed) }
                     Box(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        AnimatedVisibility(showTitle, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
+                        androidx.compose.animation.AnimatedVisibility(visible = showTitle, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
                             Text(title, color = pal.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
