@@ -153,10 +153,12 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
             visible = shown && !saved, modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(tween(300)) { 80 } + fadeIn(tween(240)), exit = fadeOut(tween(160)),
         ) {
-            val ink = CardInk
+            val dark = ThemeState.isDark
+            val ink = if (dark) DarkInk else CardInk
+            formatInk = ink
             Column(
                 Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
-                    .clip(RoundedCornerShape(20.dp)).background(PaperColors[paper]).border(1.dp, Color(0xD9FFFFFF), RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(20.dp)).background(editorPaper(paper, dark)).border(1.dp, if (dark) Color(0x26FFFFFF) else Color(0xD9FFFFFF), RoundedCornerShape(20.dp))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
             ) {
@@ -179,19 +181,19 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
                     )
                     // Same body as the full editor.
                     Column(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 280.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp)) {
-                        MarkdownBody(text, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 120.dp).focusRequester(focus), "Start writing")
+                        MarkdownBody(text, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 120.dp).focusRequester(focus), "Start writing", ink = ink)
                     }
                     if (tagsOpen) BasicTextField(
                         value = tags, onValueChange = { tags = it }, singleLine = true,
                         textStyle = TextStyle(color = ink, fontSize = 15.sp), cursorBrush = SolidColor(NotesBlue),
-                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x14000000)).padding(12.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).background(ink.copy(alpha = 0.08f)).padding(12.dp),
                         decorationBox = { inner -> if (tags.isEmpty()) Text("Tags, separated by commas", color = ink.copy(alpha = 0.4f), fontSize = 15.sp); inner() },
                     )
-                    if (files.isNotEmpty()) Text("${files.size} ${if (files.size == 1) "file" else "files"} will be attached", color = Color(0xFF48525F), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                    if (files.isNotEmpty()) Text("${files.size} ${if (files.size == 1) "file" else "files"} will be attached", color = ink.copy(alpha = 0.65f), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 }
                 // Formatting, as in the full editor's toolbar.
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(24.dp)).background(Color(0x0F000000)).padding(horizontal = 2.dp),
+                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(24.dp)).background(ink.copy(alpha = 0.06f)).padding(horizontal = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBtn(G.Check, ink) { change(mdPrefixLine(text, "- [ ] "), true) }
@@ -209,7 +211,7 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
                     IconBtn(G.Lock, if (locked) NotesBlue else ink.copy(alpha = if (lockOk) 1f else 0.3f)) { if (lockOk) locked = !locked }
                     val src = remember { MutableInteractionSource() }
                     Box(Modifier.size(44.dp).pressScale(src).clickable(interactionSource = src, indication = null) { paper = (paper + 1) % PaperColors.size }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(26.dp).clip(CircleShape).background(PaperColors[(paper + 1) % PaperColors.size]).border(2.dp, ink.copy(alpha = 0.5f), CircleShape))
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(editorPaper(paper + 1, dark)).border(2.dp, ink.copy(alpha = 0.5f), CircleShape))
                     }
                 }
             }

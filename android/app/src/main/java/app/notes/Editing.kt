@@ -27,6 +27,21 @@ import androidx.compose.ui.unit.sp
  * that continue on Enter, and checkboxes that tick when tapped.
  * [onChange] gets the new value and whether it should start a new undo step.
  */
+/** Paper for writing in dark mode: deep, slightly tinted versions of the light papers, easy on the eyes at night. */
+val DarkPaperColors = listOf(
+    0xFF1D2729, 0xFF292517, 0xFF24212D, 0xFF1D281E,
+    0xFF1B2331, 0xFF2B1F1E, 0xFF1C1E22, 0xFF27231C,
+).map { Color(it) }
+
+/** Warm off-white for text on dark paper: high contrast without the glare of pure white. */
+val DarkInk = Color(0xFFE6E2DA)
+
+fun editorPaper(index: Int, dark: Boolean): Color =
+    if (dark) DarkPaperColors[index % DarkPaperColors.size] else PaperColors[index % PaperColors.size]
+
+/** Ink for the formatting buttons; the editor screens set it for light or dark paper. */
+var formatInk: Color = CardInk
+
 @Composable
 fun MarkdownBody(
     value: TextFieldValue,
@@ -34,15 +49,16 @@ fun MarkdownBody(
     modifier: Modifier,
     placeholder: String,
     lineHeight: Int = 30,
+    ink: Color = CardInk,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val current by rememberUpdatedState(value)
     val emit by rememberUpdatedState(onChange)
     val caretLine = value.text.take(value.selection.start.coerceIn(0, value.text.length)).count { it == '\n' }
-    val style = remember(caretLine) { MarkdownTransformation(CardInk, NotesBlue, caretLine) }
+    val style = remember(caretLine, ink) { MarkdownTransformation(ink, NotesBlue, caretLine) }
     BasicTextField(
         value = value, onValueChange = { onChange(mdContinueList(value, it), false) },
-        textStyle = TextStyle(color = CardInk, fontSize = 17.sp, lineHeight = lineHeight.sp),
+        textStyle = TextStyle(color = ink, fontSize = 17.sp, lineHeight = lineHeight.sp),
         cursorBrush = SolidColor(NotesBlue),
         visualTransformation = style,
         onTextLayout = { layout = it },
@@ -72,10 +88,10 @@ fun MarkdownBody(
                             if (code.any { l.getLineStart(i) in it }) continue
                             if (i in ruleLines) {
                                 val y = (l.getLineTop(i) + l.getLineBottom(i)) / 2f
-                                drawLine(Color(0x4D000000), Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx())
+                                drawLine(ink.copy(alpha = 0.3f), Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx())
                             } else {
                                 val y = l.getLineBottom(i) - 1f
-                                drawLine(Color(0x13000000), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                                drawLine(ink.copy(alpha = 0.08f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
                             }
                         }
                     }.pointerInput(Unit) {
@@ -86,7 +102,7 @@ fun MarkdownBody(
             }
         },
         decorationBox = { inner ->
-            if (value.text.isEmpty()) Text(placeholder, color = CardInk.copy(alpha = 0.4f), fontSize = 17.sp, lineHeight = lineHeight.sp)
+            if (value.text.isEmpty()) Text(placeholder, color = ink.copy(alpha = 0.4f), fontSize = 17.sp, lineHeight = lineHeight.sp)
             inner()
         },
     )

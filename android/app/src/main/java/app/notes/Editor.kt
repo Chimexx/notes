@@ -77,7 +77,13 @@ private val EditorMuted = Color(0xFF48525F)
 
 @Composable
 fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
-    val pg = PaperGlass
+    // In dark mode the editor writes on dark paper with light ink.
+    val dark = ThemeState.isDark
+    val appPal = LocalPal.current
+    val pg = if (dark) appPal else PaperGlass
+    val CardInk = if (dark) DarkInk else app.notes.CardInk
+    val EditorMuted = if (dark) Color(0xFF9AA3AE) else app.notes.EditorMuted
+    formatInk = CardInk
     val live = Store.get(id) ?: return
     var title by remember(id) { mutableStateOf(live.title) }
     var body by remember(id) { mutableStateOf(TextFieldValue(live.body)) }
@@ -90,7 +96,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         // A brand new note opens with the cursor in the title.
         if (live.title.isEmpty() && live.body.isEmpty()) { kotlinx.coroutines.delay(120); try { titleFocus.requestFocus() } catch (_: Exception) {} }
     }
-    val paper = PaperColors[live.paper % PaperColors.size]
+    val paper = editorPaper(live.paper, dark)
     val caretLine = body.text.take(body.selection.start.coerceIn(0, body.text.length)).count { it == '\n' }
     val style = remember(caretLine) { MarkdownTransformation(CardInk, NotesBlue, caretLine) }
 
@@ -112,7 +118,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     val window = (view.context as? Activity)?.window
     DisposableEffect(window) {
         val ctrl = window?.let { WindowCompat.getInsetsController(it, view) }
-        ctrl?.isAppearanceLightStatusBars = true
+        ctrl?.isAppearanceLightStatusBars = !ThemeState.isDark
         onDispose { ctrl?.isAppearanceLightStatusBars = !ThemeState.isDark }
     }
 
@@ -189,7 +195,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 AttachmentRow(id) { viewing = it }
-                MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30)
+                MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30, ink = CardInk)
                 Spacer(Modifier.height(110.dp))
             }
         }
@@ -261,7 +267,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                     exit = scaleOut(tween(140), targetScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeOut(tween(140)),
                 ) {
                     Column(
-                        Modifier.width(264.dp).glass(RoundedCornerShape(26.dp), pg, fill = Color(0xD9FFFFFF))
+                        Modifier.width(264.dp).glass(RoundedCornerShape(26.dp), pg, fill = if (dark) Color(0xEB24282F) else Color(0xD9FFFFFF))
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                             .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
                     ) {
@@ -287,7 +293,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                                         }
                                     }
                                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        PaperColors.forEachIndexed { i, c ->
+                                        (if (dark) DarkPaperColors else PaperColors).forEachIndexed { i, c ->
                                             Box(
                                                 Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(8.dp)).background(c)
                                                     .border(if (live.paper == i) 2.5.dp else 1.dp, if (live.paper == i) CardInk else CardInk.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
@@ -301,7 +307,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                                     BasicTextField(
                                         value = tg, onValueChange = { tg = it }, singleLine = true,
                                         textStyle = TextStyle(color = CardInk, fontSize = 16.sp), cursorBrush = SolidColor(NotesBlue),
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x14000000)).padding(12.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(CardInk.copy(alpha = 0.08f)).padding(12.dp),
                                         decorationBox = { inner -> if (tg.isEmpty()) Text("Tags, separated by commas", color = CardInk.copy(alpha = 0.4f), fontSize = 16.sp); inner() },
                                     )
                                     PopupItem("Save tags") { edit { it.copy(tags = tg.trim()) }; popup = "" }
@@ -358,7 +364,7 @@ fun TextBtn(label: String, onClick: () -> Unit) {
         Modifier.size(width = 44.dp, height = 44.dp).pressScale(source)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = CardInk, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
+    ) { Text(label, color = formatInk, fontSize = 19.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -368,7 +374,7 @@ private fun PopupItem(text: String, onClick: () -> Unit) {
         Modifier.fillMaxWidth().height(46.dp).pressScale(source, 0.97f)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.CenterStart,
-    ) { Text(text, fontSize = 17.sp, color = CardInk) }
+    ) { Text(text, fontSize = 17.sp, color = formatInk) }
 }
 
 
