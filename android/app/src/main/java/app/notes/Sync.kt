@@ -190,6 +190,7 @@ object Sync {
         }
         // 5. notebooks
         syncNotebooks(api, folder, byName["notebooks.json"])
+        syncReminders(api, folder, byName["reminders.json"])
         syncAttachments(api, folder, byName)
         Store.reload()
     }
@@ -258,6 +259,25 @@ object Sync {
             if (index != null) api.update(index.id, index.name, arr.toString(), "application/json")
             else api.create(folder, "attachments.json", arr.toString(), "application/json")
         }
+    }
+
+    /** Reminders travel as one reminders.json; each reminder's newer edit wins, deletions are kept as marks. */
+    private fun syncReminders(api: DriveApi, folder: String, file: DriveApi.RFile?) {
+        Reminders.init(appCtx)
+        val remote = if (file != null) {
+            val arr = JSONArray(api.download(file.id))
+            (0 until arr.length()).map { Reminder.fromJson(arr.getJSONObject(it)) }
+        } else emptyList()
+        val merged = Reminders.mergeRemote(remote)
+        val remoteById = remote.associateBy { it.id }
+        val needsUpload = file == null && merged.isNotEmpty() ||
+            merged.size != remote.size || merged.any { m -> remoteById[m.id]?.updated != m.updated }
+        if (needsUpload) {
+            val arr = JSONArray(); merged.forEach { arr.put(it.toJson()) }
+            if (file != null) api.update(file.id, file.name, arr.toString(), "application/json")
+            else api.create(folder, "reminders.json", arr.toString(), "application/json")
+        }
+        Reminders.clearDirty()
     }
 
     private fun syncNotebooks(api: DriveApi, folder: String, file: DriveApi.RFile?) {

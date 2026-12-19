@@ -49,12 +49,20 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra("screen")?.let { Nav.pending = it }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this)
         Sync.init(this)
         ThemeState.init(this)
+        Reminders.init(this)
+        ReminderAlarms.scheduleAll(this)
+        Nav.pending = intent?.getStringExtra("screen")
         val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         Gate.available = { BiometricManager.from(this).canAuthenticate(allowed) == BiometricManager.BIOMETRIC_SUCCESS }
         Gate.prompt = { title, ok ->

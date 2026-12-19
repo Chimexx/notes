@@ -2,4 +2,6 @@
     <string name="app_name">Notes</string>
     <string name="widget_quick_desc">Opens a quick note over your home screen</string>
     <string name="widget_check_desc">A checklist from one of your notes. Tick items without opening the app.</string>
+    <string name="widget_actions_desc">Quick note, quick reminder or open Notes</string>
+    <string name="widget_reminders_desc">Your next reminders, and a button to add one</string>
 </resources>

@@ -32,6 +32,9 @@ fun NotesApp() {
         return
     }
 
+    // A notification or widget can ask for a particular screen.
+    LaunchedEffect(Nav.pending) { Nav.pending?.let { screen = it; Nav.pending = null } }
+
     BackHandler(enabled = screen != "home") { screen = "home" }
     when {
         screen.startsWith("editor:") -> {
@@ -46,12 +49,19 @@ fun NotesApp() {
         }
         screen == "search" -> SearchScreen(onBack = { screen = "home" }, onOpen = { open(it) })
         screen == "trash" -> TrashScreen { screen = "home" }
+        screen == "reminders" -> RemindersScreen { screen = "home" }
         screen == "settings" -> SettingsScreen { screen = "home" }
         else -> Home(
             onOpen = { open(it) },
             onSearch = { screen = "search" },
             onTrash = { screen = "trash" },
             onSettings = { screen = "settings" },
+            onReminders = { screen = "reminders" },
         )
     }
+}
+
+/** A screen another part of the app (a notification, a widget) wants opened next. */
+object Nav {
+    var pending by androidx.compose.runtime.mutableStateOf<String?>(null)
 }

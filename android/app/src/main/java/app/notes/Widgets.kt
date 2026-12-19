@@ -126,3 +126,72 @@ class ChecklistService : RemoteViewsService() {
         override fun hasStableIds() = true
     }
 }
+
+/** Three shortcuts in one widget: a quick note, a quick reminder, or open the app. */
+class ActionsWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        val newTask = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        for (id in ids) {
+            val v = RemoteViews(ctx.packageName, R.layout.widget_actions)
+            v.setOnClickPendingIntent(R.id.a_note, PendingIntent.getActivity(ctx, 21, Intent(ctx, QuickNoteActivity::class.java).addFlags(newTask), flags))
+            v.setOnClickPendingIntent(R.id.a_reminder, PendingIntent.getActivity(ctx, 22, Intent(ctx, QuickReminderActivity::class.java).addFlags(newTask), flags))
+            v.setOnClickPendingIntent(R.id.a_open, PendingIntent.getActivity(ctx, 23, Intent(ctx, MainActivity::class.java).addFlags(newTask), flags))
+            mgr.updateAppWidget(id, v)
+        }
+    }
+}
+
+/** The next few reminders, soonest first (pinned ones lead), and a button to add one. */
+class RemindersWidget : AppWidgetProvider() {
+    override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
+        for (id in ids) mgr.updateAppWidget(id, build(ctx))
+    }
+
+    companion object {
+        private val rows = listOf(
+            intArrayOf(R.id.r1, R.id.r1_dot, R.id.r1_title, R.id.r1_when),
+            intArrayOf(R.id.r2, R.id.r2_dot, R.id.r2_title, R.id.r2_when),
+            intArrayOf(R.id.r3, R.id.r3_dot, R.id.r3_title, R.id.r3_when),
+            intArrayOf(R.id.r4, R.id.r4_dot, R.id.r4_title, R.id.r4_when),
+        )
+
+        fun refresh(ctx: Context) {
+            val mgr = AppWidgetManager.getInstance(ctx)
+            val ids = mgr.getAppWidgetIds(ComponentName(ctx, RemindersWidget::class.java))
+            if (ids.isNotEmpty()) for (id in ids) mgr.updateAppWidget(id, build(ctx))
+        }
+
+        fun build(ctx: Context): RemoteViews {
+            Reminders.init(ctx)
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            val newTask = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            val v = RemoteViews(ctx.packageName, R.layout.widget_reminders)
+            val now = System.currentTimeMillis()
+            val next = Reminders.live.filter { !it.completed(now) }
+                .mapNotNull { r -> r.next(now)?.let { r to it } }
+                .sortedWith(compareByDescending<Pair<Reminder, Long>> { it.first.pinned }.thenBy { it.second })
+                .take(rows.size)
+            val open = PendingIntent.getActivity(ctx, 31, Intent(ctx, MainActivity::class.java).putExtra("screen", "reminders").addFlags(newTask), flags)
+            v.setOnClickPendingIntent(R.id.rem_root, open)
+            v.setOnClickPendingIntent(R.id.rem_add, PendingIntent.getActivity(ctx, 32, Intent(ctx, QuickReminderActivity::class.java).addFlags(newTask), flags))
+            v.setViewVisibility(R.id.rem_empty, if (next.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE)
+            rows.forEachIndexed { i, ids ->
+                val item = next.getOrNull(i)
+                v.setViewVisibility(ids[0], if (item == null) android.view.View.GONE else android.view.View.VISIBLE)
+                if (item != null) {
+                    val (r, at) = item
+                    v.setInt(ids[1], "setColorFilter", r.category.color.toArgbInt())
+                    v.setTextViewText(ids[2], (if (r.pinned) "📌 " else "") + r.title.ifBlank { "Reminder" })
+                    v.setTextViewText(ids[3], whenText(at, r.allDay, now) + if (r.repeat != Repeat.None) " · " + Recur.describe(r) else "")
+                    v.setOnClickPendingIntent(ids[0], open)
+                }
+            }
+            return v
+        }
+
+        private fun androidx.compose.ui.graphics.Color.toArgbInt(): Int = android.graphics.Color.argb(
+            (alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt(),
+        )
+    }
+}

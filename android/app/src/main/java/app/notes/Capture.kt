@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 @Composable
-private fun CaptureTheme(content: @Composable () -> Unit) {
+internal fun CaptureTheme(content: @Composable () -> Unit) {
     val dark = when (ThemeState.mode) { 1 -> false; 2 -> true; else -> isSystemInDarkTheme() }
     ThemeState.isDark = dark
     val pal = if (dark) DarkPal else LightPal
@@ -82,7 +82,7 @@ private fun CaptureTheme(content: @Composable () -> Unit) {
     }
 }
 
-private fun ComponentActivity.blurBehind() {
+internal fun ComponentActivity.blurBehind() {
     window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
     val p = window.attributes
     p.blurBehindRadius = 38
@@ -338,6 +338,58 @@ private fun ShareSheet(shared: String, subject: String, stream: Uri?, onDone: ()
         }
         AnimatedVisibility(visible = saved.isNotEmpty(), modifier = Modifier.align(Alignment.Center), enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
             Text(saved, color = pal.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 24.dp, vertical = 16.dp))
+        }
+    }
+}
+
+/** "Quick reminder": the reminder editor over whatever is on screen, from a widget. */
+class QuickReminderActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        Store.init(this); Sync.init(this); ThemeState.init(this); Reminders.init(this)
+        blurBehind()
+        setContent { CaptureTheme { QuickReminderSheet { finish() } } }
+    }
+}
+
+@Composable
+private fun QuickReminderSheet(onDone: () -> Unit) {
+    val pal = LocalPal.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var saved by remember { mutableStateOf<String?>(null) }
+    var pending by remember { mutableStateOf<Reminder?>(null) }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
+        pending?.let { Reminders.save(it); saved = whenText(it.next() ?: it.anchor, it.allDay) }
+    }
+    LaunchedEffect(saved) { if (saved != null) { delay(1100); onDone() } }
+    BackHandler(onBack = onDone)
+    val draft = remember { Reminder() }
+    Box(
+        Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDone)
+    ) {
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
+                .glass(RoundedCornerShape(24.dp), pal, fill = pal.glassMenu)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                .padding(20.dp),
+        ) {
+            val s = saved
+            if (s != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Glyph(G.Bell, NotesBlue, 26.dp, false)
+                    Text("Reminder set for $s", color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else ReminderEditor(
+                pal, draft, isNew = true,
+                onSave = { r ->
+                    val granted = androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (granted) { Reminders.save(r); saved = whenText(r.next() ?: r.anchor, r.allDay) }
+                    else { pending = r; askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS) }
+                },
+                onDelete = onDone, onCancel = onDone,
+            )
         }
     }
 }

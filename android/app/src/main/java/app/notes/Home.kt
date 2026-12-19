@@ -154,7 +154,7 @@ private fun buildEntries(notes: List<Note>, sort: NoteSort, columns: Int): List<
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, onSettings: () -> Unit) {
+fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, onSettings: () -> Unit, onReminders: () -> Unit = {}) {
     val pal = LocalPal.current
     var section by rememberSaveable { mutableStateOf("all") }
     var colorFilter by rememberSaveable { mutableStateOf(0) }
@@ -449,6 +449,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 onTrash = { menu = false; onTrash() },
                 onSettings = { menu = false; onSettings() },
                 onManage = { menu = false; manage = true },
+                onReminders = { menu = false; onReminders() },
             )
         }
 
@@ -923,7 +924,7 @@ private fun MenuRow(icon: G, label: String, count: Int, selected: Boolean, pal: 
 @Composable
 private fun SideMenu(
     pal: Pal, section: String, count: (String) -> Int,
-    onPick: (String) -> Unit, onTrash: () -> Unit, onSettings: () -> Unit, onManage: () -> Unit,
+    onPick: (String) -> Unit, onTrash: () -> Unit, onSettings: () -> Unit, onManage: () -> Unit, onReminders: () -> Unit,
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -941,6 +942,7 @@ private fun SideMenu(
                 MenuRow(G.Note, "All notes", count("all"), section == "all", pal) { onPick("all") }
                 MenuRow(G.Star, "Favorites", count("fav"), section == "fav", pal) { onPick("fav") }
                 MenuRow(G.Bolt, "Quick notes", count("quick"), section == "quick", pal) { onPick("quick") }
+                MenuRow(G.Bell, "Reminders", Reminders.live.count { !it.completed() }, false, pal) { onReminders() }
                 MenuRow(G.Lock, "Locked notes", count("locked"), section == "locked", pal) { onPick("locked") }
                 MenuRow(G.Clip, "Attachments", count("attach"), section == "attach", pal) { onPick("attach") }
                 MenuRow(G.Trash, "Trash", count("trash"), false, pal) { onTrash() }
