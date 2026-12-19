@@ -394,7 +394,7 @@ enum NoteView: Int, CaseIterable, Identifiable {
     case largeGrid, smallGrid, list, simpleList
     var id: Int { rawValue }
     var label: String { ["Large grid", "Small grid", "List", "Simple list"][rawValue] }
-    var glyph: G { [.gridLarge, .gridSmall, .listThumb, .listSimple][rawValue] }
+    var glyph: G { [.gridLarge, .gridSmall, .listCard, .listThumb][rawValue] }
 }
 
 struct NoteTile: View {
@@ -468,6 +468,11 @@ struct NoteTile: View {
                     }
                 }
             case .list:
+                VStack(alignment: .leading, spacing: 8) {
+                    card(120, compact: false)
+                    meta.padding(.leading, 4)
+                }
+            case .simpleList:
                 HStack(spacing: 14) {
                     if selecting { Radio(on: isSelected) }
                     card(64, compact: true).frame(width: 64)
@@ -476,16 +481,6 @@ struct NoteTile: View {
                 }
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hover ? Mac.hover : Color.clear))
-            case .simpleList:
-                HStack(spacing: 12) {
-                    if selecting { Radio(on: isSelected) }
-                    if note.label > 0 { Circle().fill(Palette.labels[note.label - 1]).frame(width: 9, height: 9) }
-                    meta
-                    Spacer(minLength: 0)
-                    if locked { Glyph(g: .lock, size: 16, color: Mac.muted) }
-                }
-                .padding(.horizontal, 12).padding(.vertical, 10)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Mac.hover : Color.clear))
             }
         }
         .contentShape(Rectangle())
@@ -635,7 +630,7 @@ struct Library: View {
         let view = NoteView(rawValue: viewRaw) ?? .smallGrid
         let cols = view == .largeGrid ? max(2, columns * 2 / 3) : (view == .smallGrid ? columns : 1)
         let h = view == .largeGrid ? max(height, 186) * 1.15 : height
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: cols), spacing: view == .simpleList ? 0 : (view == .list ? 4 : 16)) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: cols), spacing: view == .simpleList ? 4 : (view == .list ? 18 : 16)) {
             ForEach(Array(notes.enumerated()), id: \.element.id) { i, n in
                 NoteTile(note: n, height: h, style: view, delay: Double(min(i, 24)) * 0.025,
                          selecting: selecting, isSelected: selected.contains(n.id), locked: store.isLocked(n),
@@ -690,6 +685,7 @@ struct Library: View {
                 }
                 .buttonStyle(PressStyle())
                 .help(selecting ? "Done selecting" : "Select notes")
+                ViewButton()
                 SortButton(sortRaw: $sortRaw)
                 if section != .trash { NewNoteButton(action: create) }
             }
@@ -962,27 +958,27 @@ private struct NewNoteButton: View {
 }
 
 /// Toolbar button that opens a small list of sort orders.
-private struct SortButton: View {
-    @Binding var sortRaw: Int
+/// Toolbar button that picks how notes are laid out.
+private struct ViewButton: View {
     @AppStorage("noteView") private var viewRaw = 1
     @Local private var open = false
 
     var body: some View {
         Button(action: { open.toggle() }) {
-            Glyph(g: .sort, size: 19, color: Palette.ink)
+            Glyph(g: (NoteView(rawValue: viewRaw) ?? .smallGrid).glyph, size: 19, color: Palette.ink)
                 .frame(width: 36, height: 36)
                 .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .help("View and sort")
+        .help("View")
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("View").font(.system(size: 12, weight: .semibold)).foregroundStyle(Mac.muted).padding(.horizontal, 10).padding(.top, 4)
                 HStack(spacing: 6) {
                     ForEach(NoteView.allCases) { v in
                         let on = v.rawValue == viewRaw
-                        Button(action: { viewRaw = v.rawValue }) {
+                        Button(action: { viewRaw = v.rawValue; open = false }) {
                             VStack(spacing: 5) {
                                 Glyph(g: v.glyph, size: 20, color: on ? Palette.blue : Palette.ink)
                                 Text(v.label).font(.system(size: 11, weight: .medium)).foregroundStyle(on ? Palette.blue : Palette.ink)
@@ -996,6 +992,27 @@ private struct SortButton: View {
                     }
                 }
                 .padding(.horizontal, 6).padding(.bottom, 8)
+            }
+            .padding(8).frame(width: 340)
+        }
+    }
+}
+
+private struct SortButton: View {
+    @Binding var sortRaw: Int
+    @Local private var open = false
+
+    var body: some View {
+        Button(action: { open.toggle() }) {
+            Glyph(g: .sort, size: 19, color: Palette.ink)
+                .frame(width: 36, height: 36)
+                .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle())
+        .help("Sort notes")
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("Sort").font(.system(size: 12, weight: .semibold)).foregroundStyle(Mac.muted).padding(.horizontal, 10)
                 ForEach(SortMode.allCases) { m in
                     Button(action: { sortRaw = m.rawValue; open = false }) {
@@ -1010,7 +1027,7 @@ private struct SortButton: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(8).frame(width: 340)
+            .padding(8).frame(width: 260)
         }
     }
 }
