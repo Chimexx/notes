@@ -18,11 +18,14 @@ struct RemindersView: View {
         let done = store.live.filter { $0.completed(now) }
         let shown = (tab == 0 ? upcoming : done).filter { category == nil || $0.category == category }
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Reminders").font(.system(size: 30, weight: .bold)).foregroundStyle(Palette.ink)
-                    Text("\(upcoming.count) upcoming · \(done.count) completed").font(.system(size: 13)).foregroundStyle(Mac.muted)
-                }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Reminders").font(.system(size: 30, weight: .bold)).foregroundStyle(Palette.ink)
+                Text("\(upcoming.count) upcoming · \(done.count) completed").font(.system(size: 13)).foregroundStyle(Mac.muted)
+            }
+            .padding(.top, 34)
+
+            HStack(spacing: 12) {
+                Segmented(tab: $tab)
                 Spacer()
                 Button(action: { isNew = true; editing = Reminder() }) {
                     HStack(spacing: 6) {
@@ -37,19 +40,16 @@ struct RemindersView: View {
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .help("New reminder (⇧⌘R)")
             }
-            .padding(.top, 34)
+            .padding(.top, 18).padding(.trailing, 30)
 
-            HStack(spacing: 12) {
-                Segmented(tab: $tab)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        CatChip(text: "All", on: category == nil, dot: nil) { category = nil }
-                        ForEach(RCategory.allCases) { c in CatChip(text: c.label, on: category == c, dot: c.color) { category = category == c ? nil : c } }
-                    }
-                    .padding(.vertical, 2)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    CatChip(text: "All", on: category == nil, dot: nil) { category = nil }
+                    ForEach(RCategory.allCases) { c in CatChip(text: c.label, on: category == c, dot: c.color) { category = category == c ? nil : c } }
                 }
+                .padding(.vertical, 2).padding(.trailing, 30)
             }
-            .padding(.top, 16).padding(.bottom, 8)
+            .padding(.top, 12).padding(.bottom, 8)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {

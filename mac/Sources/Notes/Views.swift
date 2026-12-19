@@ -700,16 +700,16 @@ struct Library: View {
                 .animation(.easeOut(duration: 0.18), value: searchFocused)
                 .background(Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).buttonStyle(.plain).opacity(0).frame(width: 0, height: 0))
                 .help("Search (⌘F)")
-                Button(action: { if selecting { endSelect() } else { selecting = true } }) {
-                    Glyph(g: selecting ? .close : .check, size: 19, color: selecting ? Palette.blue : Palette.ink)
-                        .frame(width: 36, height: 36)
-                        .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .contentShape(Rectangle())
+                // Select, View and Sort sit together in one group; New note stands apart in blue.
+                HStack(spacing: 0) {
+                    ToolSegment(g: selecting ? .close : .selectCircle, tint: selecting ? Palette.blue : Palette.ink,
+                                help: selecting ? "Done selecting" : "Select notes") { if selecting { endSelect() } else { selecting = true } }
+                    Rectangle().fill(Mac.border).frame(width: 1, height: 18)
+                    ViewButton()
+                    Rectangle().fill(Mac.border).frame(width: 1, height: 18)
+                    SortButton(sortRaw: $sortRaw)
                 }
-                .buttonStyle(PressStyle())
-                .help(selecting ? "Done selecting" : "Select notes")
-                ViewButton()
-                SortButton(sortRaw: $sortRaw)
+                .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 if section != .trash { NewNoteButton(action: create) }
             }
             .padding(.top, 34).padding(.trailing, 30)
@@ -995,10 +995,7 @@ private struct ViewButton: View {
 
     var body: some View {
         Button(action: { open.toggle() }) {
-            Glyph(g: (NoteView(rawValue: viewRaw) ?? .smallGrid).glyph, size: 19, color: Palette.ink)
-                .frame(width: 36, height: 36)
-                .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(Rectangle())
+            ToolFace(g: .layout, tint: Palette.ink)
         }
         .buttonStyle(PressStyle())
         .help("View")
@@ -1034,10 +1031,7 @@ private struct SortButton: View {
 
     var body: some View {
         Button(action: { open.toggle() }) {
-            Glyph(g: .sort, size: 19, color: Palette.ink)
-                .frame(width: 36, height: 36)
-                .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(Rectangle())
+            ToolFace(g: .sortLines, tint: Palette.ink)
         }
         .buttonStyle(PressStyle())
         .help("Sort notes")
@@ -1702,4 +1696,31 @@ final class ArrowKeys {
     }
 
     deinit { stop() }
+}
+
+
+/// The face of one button in the toolbar group: an icon on a quiet hover highlight.
+private struct ToolFace: View {
+    let g: G
+    let tint: Color
+    @Local private var hover = false
+    var body: some View {
+        Glyph(g: g, size: 18, color: tint, active: hover)
+            .frame(width: 38, height: 36)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hover ? Mac.hover : Color.clear).padding(3))
+            .contentShape(Rectangle())
+            .onHover { hover = $0 }
+    }
+}
+
+private struct ToolSegment: View {
+    let g: G
+    let tint: Color
+    let help: String
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) { ToolFace(g: g, tint: tint) }
+            .buttonStyle(PressStyle())
+            .help(help)
+    }
 }

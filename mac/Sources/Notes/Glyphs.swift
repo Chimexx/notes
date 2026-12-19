@@ -33,6 +33,7 @@ enum G: String {
     case folder
     case gridLarge, gridSmall, listThumb, listCard
     case bell, pin, cycle, cal, sparkle, tick, chevL, chevR
+    case selectCircle, layout, sortLines
 
     var d: String {
         switch self {
@@ -58,6 +59,9 @@ enum G: String {
         case .up: return "M 12 16 L 12 4.5 M 7.5 9 L 12 4.5 L 16.5 9 M 5 20 L 19 20"
         case .down: return "M 12 4 L 12 15 M 7.5 11 L 12 15.5 L 16.5 11 M 5 20 L 19 20"
         case .plus: return "M 12 5 L 12 19 M 5 12 L 19 12"
+        case .selectCircle: return "M 20 12 C 20 16.418 16.418 20 12 20 C 7.582 20 4 16.418 4 12 C 4 7.582 7.582 4 12 4 C 16.418 4 20 7.582 20 12 Z M 8.5 12.2 L 11 14.7 L 15.8 9.6"
+        case .layout: return "M 4.5 4.5 L 10.5 4.5 L 10.5 10.5 L 4.5 10.5 Z M 13.5 4.5 L 19.5 4.5 L 19.5 10.5 L 13.5 10.5 Z M 4.5 13.5 L 10.5 13.5 L 10.5 19.5 L 4.5 19.5 Z M 13.5 13.5 L 19.5 13.5 L 19.5 19.5 L 13.5 19.5 Z"
+        case .sortLines: return "M 4 7 L 20 7 M 7 12 L 17 12 M 10 17 L 14 17"
         case .bell: return "M 6 17 L 6 11 C 6 7.7 8.7 5 12 5 C 15.3 5 18 7.7 18 11 L 18 17 L 19.5 18.5 L 4.5 18.5 Z M 10 20.5 C 10 21.6 10.9 22 12 22 C 13.1 22 14 21.6 14 20.5"
         case .pin: return "M 9 4 L 15 4 L 14 10 L 17 13 L 7 13 L 10 10 Z M 12 13 L 12 20"
         case .cycle: return "M 4 12 C 4 8 7.5 5 12 5 C 14.2 5 16 6 17 7.5 M 17 4 L 17 8 L 13 8 M 20 12 C 20 16 16.5 19 12 19 C 9.8 19 8 18 7 16.5 M 7 20 L 7 16 L 11 16"
