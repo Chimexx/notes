@@ -52,7 +52,10 @@ func dyn(_ light: UInt32, _ dark: UInt32) -> Color {
 enum Palette {
     static let blue = Color(hex: 0x257DE0)
     static let ink = dyn(0x1C2430, 0xEEF1F6)          // text on the app surface
-    static let paperInk = Color(hex: 0x1C2430)          // text on paper, which stays light
+    static let paperInk = dyn(0x1C2430, 0xE6E2DA)      // text in the editor: dark on light paper, warm off-white on dark paper
+    /// Writing paper for the editor: the light papers, or deep tinted versions of them in dark mode.
+    static let editorPaper: [Color] = zip([0xDCE9EC, 0xFBF1CB, 0xE9E3F5, 0xDFECDD, 0xDCE8FA, 0xF9E2DF, 0xFFFFFF, 0xF0E8DB] as [UInt32],
+                                          [0x1D2729, 0x292517, 0x24212D, 0x1D281E, 0x1B2331, 0x2B1F1E, 0x1C1E22, 0x27231C] as [UInt32]).map { dyn($0.0, $0.1) }
     static let cardText = Color(hex: 0x3A424C)
     static let screen = Color(hex: 0x0E1116)
     static let gold = Color(hex: 0xE8A200)
@@ -139,7 +142,8 @@ enum Mac {
     static let muted = dyn(0x586273, 0xA9B1BE)
     static let border = Color.primary.opacity(0.12)
     static let inputBorder = Color.primary.opacity(0.2)
-    static let editorMuted = Color(hex: 0x48525F)
+    static let hover = Color.primary.opacity(0.06)
+    static let editorMuted = dyn(0x48525F, 0x9AA3AE)
 }
 
 struct Attachment: Identifiable, Equatable {

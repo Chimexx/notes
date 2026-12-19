@@ -59,18 +59,18 @@ final class RuledLayoutManager: NSLayoutManager {
             let ch = self.characterIndexForGlyph(at: glyphRange.location)
             let isRule = ch < storage.length && storage.attribute(.hrule, at: ch, effectiveRange: nil) != nil
             if isRule {
-                NSColor.black.withAlphaComponent(0.3).setFill()
+                editorInk.withAlphaComponent(0.3).setFill()
                 NSRect(x: origin.x + rect.minX, y: origin.y + rect.midY - 0.75, width: rect.width, height: 1.5).fill()
             } else if ch < storage.length && storage.attribute(.noRule, at: ch, effectiveRange: nil) != nil {
                 // Code lines stay unruled.
             } else {
-                NSColor.black.withAlphaComponent(0.075).setFill()
+                editorInk.withAlphaComponent(0.09).setFill()
                 NSRect(x: origin.x + rect.minX, y: origin.y + rect.maxY - 1, width: rect.width, height: 1).fill()
             }
         }
         let extra = extraLineFragmentRect
         if extra.height > 0 {
-            NSColor.black.withAlphaComponent(0.075).setFill()
+            editorInk.withAlphaComponent(0.09).setFill()
             NSRect(x: origin.x + extra.minX, y: origin.y + extra.maxY - 1, width: extra.width, height: 1).fill()
         }
     }
@@ -80,7 +80,7 @@ struct MarkdownEditor: NSViewRepresentable {
     @Binding var text: String
     var actions: EditorActions
 
-    private static let ink = NSColor(srgbRed: 0x1C / 255, green: 0x24 / 255, blue: 0x30 / 255, alpha: 1)
+    private static let ink = editorInk
     private static let accent = NSColor(srgbRed: 0x25 / 255, green: 0x7D / 255, blue: 0xE0 / 255, alpha: 1)
     private static let base = NSFont.systemFont(ofSize: 16)
     private static let lineStyle: NSParagraphStyle = {
@@ -291,4 +291,12 @@ struct MarkdownEditor: NSViewRepresentable {
         }
         storage.endEditing()
     }
+}
+
+
+/// Editor text colour: dark ink on light paper, warm off-white on dark paper.
+let editorInk = NSColor(name: nil) { a in
+    a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        ? NSColor(srgbRed: 0xE6 / 255, green: 0xE2 / 255, blue: 0xDA / 255, alpha: 1)
+        : NSColor(srgbRed: 0x1C / 255, green: 0x24 / 255, blue: 0x30 / 255, alpha: 1)
 }

@@ -125,12 +125,11 @@ struct QuickCaptureView: View {
                     MarkdownEditor(text: $text, actions: actions)
                 }
                 .frame(maxHeight: .infinity).padding(.horizontal, 2)
-                .environment(\.colorScheme, .light)
                 if tagsOpen {
                     TextField("Tags, separated by commas", text: $tags)
                         .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(Palette.paperInk)
                         .padding(.horizontal, 10).frame(height: 34)
-                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.07)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.paperInk.opacity(0.08)))
                         .padding(.bottom, 6)
                 }
                 if !files.isEmpty {
@@ -158,7 +157,7 @@ struct QuickCaptureView: View {
                     Spacer()
                     Text("Saves to Quick notes").font(.system(size: 12)).foregroundStyle(Palette.cardText)
                     Button(action: { paper = (paper + 1) % Palette.paper.count }) {
-                        Circle().fill(Palette.paper[(paper + 1) % Palette.paper.count]).frame(width: 24, height: 24)
+                        Circle().fill(Palette.editorPaper[(paper + 1) % Palette.editorPaper.count]).frame(width: 24, height: 24)
                             .overlay(Circle().stroke(Palette.paperInk.opacity(0.5), lineWidth: 2))
                     }
                     .buttonStyle(PressStyle()).help("Change the paper")
@@ -173,8 +172,8 @@ struct QuickCaptureView: View {
             }
         }
         .frame(width: 600, height: 440)
-        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Palette.paper[paper]))
-        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(Color.white.opacity(0.8), lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Palette.editorPaper[paper]))
+        .overlay(RoundedRectangle(cornerRadius: 28, style: .continuous).stroke(dyn(0xFFFFFF, 0x3A3F47), lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: saved)
     }

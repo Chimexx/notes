@@ -31,6 +31,7 @@ enum G: String {
     case tag
     case sort
     case folder
+    case gridLarge, gridSmall, listThumb, listSimple
 
     var d: String {
         switch self {
@@ -56,6 +57,10 @@ enum G: String {
         case .up: return "M 12 16 L 12 4.5 M 7.5 9 L 12 4.5 L 16.5 9 M 5 20 L 19 20"
         case .down: return "M 12 4 L 12 15 M 7.5 11 L 12 15.5 L 16.5 11 M 5 20 L 19 20"
         case .plus: return "M 12 5 L 12 19 M 5 12 L 19 12"
+        case .gridLarge: return "M 4 4 h 7 v 7 h -7 Z M 13 4 h 7 v 7 h -7 Z M 4 13 h 7 v 7 h -7 Z M 13 13 h 7 v 7 h -7 Z"
+        case .gridSmall: return "M 4 4 h 4 v 4 h -4 Z M 10 4 h 4 v 4 h -4 Z M 16 4 h 4 v 4 h -4 Z M 4 10 h 4 v 4 h -4 Z M 10 10 h 4 v 4 h -4 Z M 16 10 h 4 v 4 h -4 Z M 4 16 h 4 v 4 h -4 Z M 10 16 h 4 v 4 h -4 Z M 16 16 h 4 v 4 h -4 Z"
+        case .listThumb: return "M 4 5 h 5 v 5 h -5 Z M 12 6.5 h 8 M 12 8.5 h 5 M 4 14 h 5 v 5 h -5 Z M 12 15.5 h 8 M 12 17.5 h 5"
+        case .listSimple: return "M 4 6 h 16 M 4 9 h 9 M 4 15 h 16 M 4 18 h 9"
         case .folder: return "M 3 7.5 C 3 6.4 3.9 5.5 5 5.5 L 9 5.5 L 11 8 L 19 8 C 20.1 8 21 8.9 21 10 L 21 17 C 21 18.1 20.1 19 19 19 L 5 19 C 3.9 19 3 18.1 3 17 Z"
         case .sort: return "M 7 5 L 7 19 M 3.5 15.5 L 7 19 L 10.5 15.5 M 17 19 L 17 5 M 13.5 8.5 L 17 5 L 20.5 8.5"
         case .tag: return "M 3 12 L 3 4 C 3 3.448 3.448 3 4 3 L 12 3 L 21 12 L 12 21 Z  M 8 8 L 8 8.01"

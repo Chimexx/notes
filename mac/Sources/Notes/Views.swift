@@ -390,9 +390,17 @@ private struct FlapShape: Shape {
 
 /// A note as a paper tile with its title and date underneath. A labelled note has a folded corner in the
 /// label colour; the fold grows on hover and the tile shrinks to 94% while pressed.
+enum NoteView: Int, CaseIterable, Identifiable {
+    case largeGrid, smallGrid, list, simpleList
+    var id: Int { rawValue }
+    var label: String { ["Large grid", "Small grid", "List", "Simple list"][rawValue] }
+    var glyph: G { [.gridLarge, .gridSmall, .listThumb, .listSimple][rawValue] }
+}
+
 struct NoteTile: View {
     let note: Note
     let height: CGFloat
+    var style: NoteView = .smallGrid
     var delay: Double = 0
     var selecting = false
     var isSelected = false
@@ -404,53 +412,83 @@ struct NoteTile: View {
     @Local private var shown = false
     @Local private var justHeld = false
 
-    var body: some View {
+    private func card(_ h: CGFloat, compact: Bool) -> some View {
         let paper = locked ? dyn(0xD9DEE7, 0x272D37) : Palette.paper[note.paper % Palette.paper.count]
         let labelled = note.label > 0
-        let fold: CGFloat = hover ? 36 : 26
+        let fold: CGFloat = compact ? 16 : (hover ? 36 : 26)
+        return ZStack(alignment: .topLeading) {
+            FoldShape(cut: fold).fill(paper)
+            FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : Color.black.opacity(0.13))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            if locked {
+                Glyph(g: .lock, size: compact ? 20 : 30, color: dyn(0x1C2430, 0xB9C1CE))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                Text(plainPreview(note.body))
+                    .font(.system(size: compact ? 8 : 12))
+                    .lineSpacing(compact ? 1 : 3)
+                    .foregroundStyle(Palette.cardText)
+                    .multilineTextAlignment(.leading)
+                    .padding(.leading, compact ? 7 : 12).padding(.top, compact ? 7 : 12).padding(.bottom, compact ? 4 : 10)
+                    .padding(.trailing, compact ? 18 : 46)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
+            }
+        }
+        .frame(height: h)
+        .overlay(alignment: .topLeading) {
+            if selecting && !compact { Radio(on: isSelected).padding(8) }
+        }
+    }
+
+    private var meta: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(note.title.isEmpty ? "Untitled" : note.title)
+                .font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            HStack(spacing: 6) {
+                Text(dateText(note.updatedAt)).font(.system(size: 12)).foregroundStyle(Mac.muted)
+                if note.favorite { Glyph(g: .star, size: 13, color: Palette.gold, fill: true) }
+            }
+        }
+    }
+
+    var body: some View {
         Group {
-            VStack(spacing: 8) {
-                ZStack(alignment: .topLeading) {
-                    FoldShape(cut: fold).fill(paper)
-                    if true {
-                        FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : Color.black.opacity(0.13))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    }
-                    if locked {
-                        Glyph(g: .lock, size: 30, color: dyn(0x1C2430, 0xB9C1CE))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                    Text(plainPreview(note.body))
-                        .font(.system(size: 12))
-                        .lineSpacing(3)
-                        .foregroundStyle(Palette.cardText)
-                        .multilineTextAlignment(.leading)
-                        .padding(.leading, 12).padding(.top, 12).padding(.bottom, 10)
-                        .padding(.trailing, 46)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .clipped()
-                    }
-                }
-                .frame(height: height)
-                .overlay(alignment: .topLeading) {
-                    if selecting {
-                        Radio(on: isSelected)
-                            .padding(8)
-                    }
-                }
-                VStack(spacing: 2) {
-                    Text(note.title.isEmpty ? "Untitled" : note.title)
-                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                    HStack(spacing: 4) {
-                        Text(dateText(note.updatedAt)).font(.system(size: 12)).foregroundStyle(Mac.muted)
-                        if note.favorite {
-                            Glyph(g: .star, size: 13, color: Palette.gold, fill: true)
+            switch style {
+            case .largeGrid, .smallGrid:
+                VStack(spacing: 8) {
+                    card(height, compact: false)
+                    VStack(spacing: 2) {
+                        Text(note.title.isEmpty ? "Untitled" : note.title)
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                        HStack(spacing: 4) {
+                            Text(dateText(note.updatedAt)).font(.system(size: 12)).foregroundStyle(Mac.muted)
+                            if note.favorite { Glyph(g: .star, size: 13, color: Palette.gold, fill: true) }
                         }
                     }
                 }
+            case .list:
+                HStack(spacing: 14) {
+                    if selecting { Radio(on: isSelected) }
+                    card(64, compact: true).frame(width: 64)
+                    meta
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(hover ? Mac.hover : Color.clear))
+            case .simpleList:
+                HStack(spacing: 12) {
+                    if selecting { Radio(on: isSelected) }
+                    if note.label > 0 { Circle().fill(Palette.labels[note.label - 1]).frame(width: 9, height: 9) }
+                    meta
+                    Spacer(minLength: 0)
+                    if locked { Glyph(g: .lock, size: 16, color: Mac.muted) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover ? Mac.hover : Color.clear))
             }
-            .contentShape(Rectangle())
         }
+        .contentShape(Rectangle())
         .onTapGesture { if justHeld { justHeld = false } else { action() } }
         .onHover { hover = $0 }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in justHeld = true; onLong() })
@@ -523,6 +561,7 @@ struct Library: View {
     var pickNotebook: (String) -> Void = { _ in }
     @Local private var colorFilter = 0
     @AppStorage("sortMode") private var sortRaw = 0
+    @AppStorage("noteView") private var viewRaw = 1
     @Local private var query = ""
     @Local private var selecting = false
     @Local private var selected: Set<String> = []
@@ -593,9 +632,12 @@ struct Library: View {
     }
 
     private func grid(_ notes: [Note], columns: Int, height: CGFloat) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: columns), spacing: 16) {
+        let view = NoteView(rawValue: viewRaw) ?? .smallGrid
+        let cols = view == .largeGrid ? max(2, columns * 2 / 3) : (view == .smallGrid ? columns : 1)
+        let h = view == .largeGrid ? max(height, 186) * 1.15 : height
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: cols), spacing: view == .simpleList ? 0 : (view == .list ? 4 : 16)) {
             ForEach(Array(notes.enumerated()), id: \.element.id) { i, n in
-                NoteTile(note: n, height: height, delay: Double(min(i, 24)) * 0.025,
+                NoteTile(note: n, height: h, style: view, delay: Double(min(i, 24)) * 0.025,
                          selecting: selecting, isSelected: selected.contains(n.id), locked: store.isLocked(n),
                          onLong: { selecting = true; selected.insert(n.id) },
                          dragText: "note:" + (selected.contains(n.id) ? selected.sorted().joined(separator: ",") : n.id)) {
@@ -922,6 +964,7 @@ private struct NewNoteButton: View {
 /// Toolbar button that opens a small list of sort orders.
 private struct SortButton: View {
     @Binding var sortRaw: Int
+    @AppStorage("noteView") private var viewRaw = 1
     @Local private var open = false
 
     var body: some View {
@@ -932,9 +975,28 @@ private struct SortButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
-        .help("Sort notes")
+        .help("View and sort")
         .popover(isPresented: $open, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
+                Text("View").font(.system(size: 12, weight: .semibold)).foregroundStyle(Mac.muted).padding(.horizontal, 10).padding(.top, 4)
+                HStack(spacing: 6) {
+                    ForEach(NoteView.allCases) { v in
+                        let on = v.rawValue == viewRaw
+                        Button(action: { viewRaw = v.rawValue }) {
+                            VStack(spacing: 5) {
+                                Glyph(g: v.glyph, size: 20, color: on ? Palette.blue : Palette.ink)
+                                Text(v.label).font(.system(size: 11, weight: .medium)).foregroundStyle(on ? Palette.blue : Palette.ink)
+                            }
+                            .frame(maxWidth: .infinity).padding(.vertical, 9)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Palette.blue.opacity(0.14) : Color.clear))
+                            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(on ? Palette.blue : Mac.inputBorder, lineWidth: 1))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 6).padding(.bottom, 8)
+                Text("Sort").font(.system(size: 12, weight: .semibold)).foregroundStyle(Mac.muted).padding(.horizontal, 10)
                 ForEach(SortMode.allCases) { m in
                     Button(action: { sortRaw = m.rawValue; open = false }) {
                         HStack(spacing: 10) {
@@ -948,7 +1010,7 @@ private struct SortButton: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(8).frame(width: 260)
+            .padding(8).frame(width: 340)
         }
     }
 }
@@ -1183,7 +1245,7 @@ struct EditorView: View {
 
     private var editorBody: some View {
         let n = note
-        let paper = Palette.paper[(n?.paper ?? 0) % Palette.paper.count]
+        let paper = Palette.editorPaper[(n?.paper ?? 0) % Palette.editorPaper.count]
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -1212,7 +1274,6 @@ struct EditorView: View {
                 MarkdownEditor(text: $bodyText, actions: actions)
                     .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
-            .environment(\.colorScheme, .light)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(FoldShape(cut: (n?.label ?? 0) > 0 ? 44 : 0, radius: 0).fill(paper))
             .overlay(alignment: .topTrailing) {
@@ -1290,7 +1351,7 @@ struct EditorView: View {
                 LazyVGrid(columns: [GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8)], alignment: .leading, spacing: 8) {
                     ForEach(0..<Palette.paper.count, id: \.self) { i in
                         Button(action: { edit { $0.paper = i } }) {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.paper[i])
+                            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.editorPaper[i])
                                 .frame(width: 44, height: 26)
                                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .stroke(n?.paper == i ? Palette.blue : Mac.inputBorder, lineWidth: n?.paper == i ? 2 : 1))
@@ -1421,19 +1482,19 @@ struct HistoryView: View {
         return HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("\(cur.map { whenText($0.at) } ?? ""): what changed").font(.system(size: 14)).foregroundStyle(Color(hex: 0x42506A))
-                Text((note?.title.isEmpty ?? true) ? "Untitled" : (note?.title ?? "")).font(.system(size: 28, weight: .bold)).foregroundStyle(Palette.paperInk)
+                Text((note?.title.isEmpty ?? true) ? "Untitled" : (note?.title ?? "")).font(.system(size: 28, weight: .bold)).foregroundStyle(Color(hex: 0x1C2430))
                 if !d.removed.isEmpty {
-                    Text(d.removed.joined(separator: "\n")).font(.system(size: 16)).foregroundStyle(Palette.paperInk)
+                    Text(d.removed.joined(separator: "\n")).font(.system(size: 16)).foregroundStyle(Color(hex: 0x1C2430))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 3)
                         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0xF6CFC9)))
                 }
                 if !d.added.isEmpty {
-                    Text(d.added.joined(separator: "\n")).font(.system(size: 16)).foregroundStyle(Palette.paperInk)
+                    Text(d.added.joined(separator: "\n")).font(.system(size: 16)).foregroundStyle(Color(hex: 0x1C2430))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 3)
                         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(hex: 0xBFE3C9)))
                 }
                 if d.added.isEmpty && d.removed.isEmpty {
-                    Text("No text changed.").font(.system(size: 16)).foregroundStyle(Palette.paperInk.opacity(0.6))
+                    Text("No text changed.").font(.system(size: 16)).foregroundStyle(Color(hex: 0x1C2430).opacity(0.6))
                 }
                 Spacer()
             }
@@ -1476,7 +1537,7 @@ struct HistoryView: View {
                         Text("This is the current version").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
                     } else if let c = cur {
                         Button(action: { store.restoreVersion(id, c); sel = 0; restored = true }) {
-                            Text("Restore this version").font(.system(size: 14, weight: .bold)).foregroundStyle(Palette.paperInk)
+                            Text("Restore this version").font(.system(size: 14, weight: .bold)).foregroundStyle(Color(hex: 0x1C2430))
                                 .frame(maxWidth: .infinity).frame(height: 40)
                                 .background(Capsule().fill(Color(hex: 0xFFD95E)))
                         }
