@@ -82,10 +82,11 @@ internal fun CaptureTheme(content: @Composable () -> Unit) {
     }
 }
 
-internal fun ComponentActivity.blurBehind() {
+internal fun ComponentActivity.blurBehind(radius: Int = 38, dim: Float = 0f) {
     window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
     val p = window.attributes
-    p.blurBehindRadius = 38
+    p.blurBehindRadius = radius
+    if (dim > 0f) { window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); p.dimAmount = dim }
     window.attributes = p
 }
 
@@ -348,7 +349,8 @@ class QuickReminderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this); Sync.init(this); ThemeState.init(this); Reminders.init(this)
-        blurBehind()
+        // A stronger blur and a light dim, so the busy home screen behind stays out of the way.
+        blurBehind(radius = 110, dim = 0.25f)
         setContent { CaptureTheme { QuickReminderSheet { finish() } } }
     }
 }
@@ -370,7 +372,7 @@ private fun QuickReminderSheet(onDone: () -> Unit) {
     ) {
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
-                .glass(RoundedCornerShape(24.dp), pal, fill = pal.glassMenu)
+                .glass(RoundedCornerShape(24.dp), pal, fill = if (pal.dark) Color(0xEB161A21) else Color(0xEBFFFFFF))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(20.dp),
         ) {
