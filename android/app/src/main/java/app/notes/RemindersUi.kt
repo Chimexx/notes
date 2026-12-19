@@ -172,13 +172,23 @@ fun RemindersScreen(onBack: () -> Unit) {
                     items(list, key = { it.id }) { r -> ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r }) }
                 }
             } else {
-                if (shown.isNotEmpty()) item {
-                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                        GhostPill("Clear completed", pal, color = pal.danger) { askClear = true }
-                    }
-                }
+                if (shown.isNotEmpty()) item { Spacer(Modifier.height(10.dp)) }
                 items(shown.sortedByDescending { maxOf(it.anchor, it.doneThrough) }, key = { it.id }) { r ->
                     ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r })
+                }
+                // A quiet action after the list, out of the way of the reminders themselves.
+                if (shown.isNotEmpty()) item {
+                    Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.Center) {
+                        val src = remember { MutableInteractionSource() }
+                        Row(
+                            Modifier.pressScale(src).height(40.dp).clip(RoundedCornerShape(20.dp))
+                                .clickable(interactionSource = src, indication = null) { askClear = true }.padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Glyph(G.Trash, pal.danger, 17.dp, false)
+                            Text("Clear completed", color = pal.danger, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
                 }
             }
         }
