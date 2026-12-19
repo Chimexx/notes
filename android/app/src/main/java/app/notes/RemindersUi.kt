@@ -426,8 +426,14 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 PickButton(G.Cal, SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(java.util.Date(at)), picker == "date", pal) { picker = if (picker == "date") "" else "date" }
                 if (!allDay) PickButton(G.Clock, SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(at)), picker == "time", pal) { picker = if (picker == "time") "" else "time" }
-                Spacer(Modifier.weight(1f))
-                Text("All day", color = pal.text, fontSize = 14.sp, modifier = Modifier.padding(end = 8.dp))
+            }
+            // All day gets its own row so it never has to squeeze in beside the date and time.
+            Row(
+                Modifier.fillMaxWidth().padding(top = 12.dp)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { allDay = !allDay; if (allDay && picker == "time") picker = "" },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("All day", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
                 Switch(allDay, pal) { allDay = it; if (it && picker == "time") picker = "" }
             }
             AnimatedContent(picker, label = "picker", transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }) { p ->
