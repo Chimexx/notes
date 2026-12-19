@@ -17,9 +17,10 @@ func highlighted(_ text: String, _ query: String) -> AttributedString {
     var start = text.startIndex
     while let r = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive], range: start..<text.endIndex) {
         if let lo = AttributedString.Index(r.lowerBound, within: out), let hi = AttributedString.Index(r.upperBound, within: out) {
-            out[lo..<hi].backgroundColor = Palette.blue.opacity(0.22)
-            out[lo..<hi].foregroundColor = Palette.ink
-            out[lo..<hi].font = .system(size: 13.5, weight: .semibold)
+            var mark = AttributeContainer()
+            mark.swiftUI.backgroundColor = Palette.blue.opacity(0.22)
+            mark.swiftUI.foregroundColor = Palette.ink
+            out[lo..<hi].mergeAttributes(mark)
         }
         start = r.upperBound
     }

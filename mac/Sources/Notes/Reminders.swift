@@ -322,7 +322,8 @@ enum Suggest {
             else if let g = groups(s, "\\b(\\d{1,2})/(\\d{1,2})(?:/(\\d{2,4}))?\\b"), let mo = Int(g[2]), (1...12).contains(mo) {
                 dmy = (Int(g[1]) ?? 0, mo - 1, Int(g[3]).map { $0 < 100 ? 2000 + $0 : $0 })
             } else if let g = groups(s, "\\b(\\d{4})-(\\d{1,2})-(\\d{1,2})\\b") { dmy = (Int(g[3]) ?? 0, (Int(g[2]) ?? 0) - 1, Int(g[1])) }
-            if let (d, mo, y) = dmy, (1...31).contains(d), (0...11).contains(mo) {
+            if let t = dmy, (1...31).contains(t.0), (0...11).contains(t.1) {
+                let (d, mo, y) = t
                 var c = DateComponents(); c.year = y ?? cal.component(.year, from: n); c.month = mo + 1; c.day = 1
                 if let m = cal.date(from: c), let range = cal.range(of: .day, in: .month, for: m) {
                     c.day = min(d, range.count)

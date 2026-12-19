@@ -698,7 +698,7 @@ struct Library: View {
                 .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.blue.opacity(searchFocused ? 0.7 : 0), lineWidth: 1.5))
                 .animation(.easeOut(duration: 0.18), value: searchFocused)
-                .background(Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).opacity(0).allowsHitTesting(false))
+                .background(Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).buttonStyle(.plain).opacity(0).frame(width: 0, height: 0))
                 .help("Search (⌘F)")
                 Button(action: { if selecting { endSelect() } else { selecting = true } }) {
                     Glyph(g: selecting ? .close : .check, size: 19, color: selecting ? Palette.blue : Palette.ink)

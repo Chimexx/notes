@@ -181,8 +181,8 @@ private struct ReminderRowView: View {
             .buttonStyle(.plain)
             .help(completed ? "Move back to Upcoming" : (r.repeatRule == .none ? "Mark as done" : "Done for this time"))
             VStack(alignment: .leading, spacing: 4) {
-                Text(r.title.isEmpty ? "Untitled" : r.title).font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(completed ? Mac.muted : Palette.ink).strikethrough(completed).lineLimit(2)
+                Text(r.title.isEmpty ? "Untitled" : r.title).font(.system(size: 14.5, weight: .semibold)).strikethrough(completed)
+                    .foregroundStyle(completed ? Mac.muted : Palette.ink).lineLimit(2)
                 HStack(spacing: 8) {
                     Text(whenText(next ?? r.anchor, allDay: r.allDay, now: now)).font(.system(size: 12.5))
                         .foregroundStyle(!completed && (next ?? .max) - now < 3_600_000 ? Palette.blue : Mac.muted)
