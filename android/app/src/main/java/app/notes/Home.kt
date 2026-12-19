@@ -43,6 +43,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -165,7 +166,6 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     var moving by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showSort by remember { mutableStateOf(false) }
-    var showView by remember { mutableStateOf(false) }
     var showHomeMore by remember { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -246,12 +246,14 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // The top bar scrolls with the list until it reaches the status bar, then a pinned copy takes over.
     val pinAt = with(LocalDensity.current) { (top - 6.dp).toPx() }
-    val stuck by remember(pinAt) {
-        androidx.compose.runtime.derivedStateOf {
-            val pill = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 1 }
-            if (pill == null) listState.firstVisibleItemIndex > 1 else pill.offset <= pinAt
-        }
+    // Where the bar's slot in the list is on screen right now (null when it has scrolled far away).
+    fun slotY(): Float? {
+        val info = listState.layoutInfo
+        val pill = info.visibleItemsInfo.firstOrNull { it.index == 1 } ?: return if (listState.firstVisibleItemIndex > 1) Float.NEGATIVE_INFINITY else null
+        return (pill.offset - info.viewportStartOffset).toFloat()
     }
+    val stuck by remember(pinAt) { androidx.compose.runtime.derivedStateOf { (slotY() ?: Float.MAX_VALUE) <= pinAt } }
+    var barHeight by remember { mutableStateOf(0) }
     val stamp = "$section/$colorFilter"
     val view = SortState.view
     val entries = buildEntries(notes, SortState.mode, view.columns)
@@ -291,15 +293,8 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     }
                     }
                 }
-                item {
-                    Box(Modifier.graphicsLayer { alpha = if (stuck) 0f else 1f }) {
-                        TopBar(haze = null, showTitle = false, pal, title, searching = searching, query = query, onQuery = { query = it },
-                            onSearch = { searching = true }, onCloseSearch = { searching = false; query = "" },
-                            onMenu = { menu = true }, view = SortState.view, onView = { showView = true }, onSort = { showSort = true }, onMore = { showHomeMore = true },
-                            colorsOpen = colorsOpen || colorFilter != 0, colorFilter = colorFilter, onPick = { colorFilter = it },
-                            onCloseColors = { colorsOpen = false; colorFilter = 0 })
-                    }
-                }
+                // The bar itself floats above the list (below); this keeps its place in the list.
+                item { Spacer(Modifier.fillMaxWidth().height(with(LocalDensity.current) { barHeight.toDp() })) }
                 if (section == "all" && colorFilter == 0 && !searching && Store.notebooks.isNotEmpty()) item {
                     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val folderW = (maxWidth - 30.dp) / 4
@@ -379,10 +374,15 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 }
             }
 
-            if (stuck) Box(Modifier.align(Alignment.TopStart).padding(start = 14.dp, end = 14.dp, top = top - 6.dp)) {
-                TopBar(haze = haze, showTitle = true, pal, title, searching = searching, query = query, onQuery = { query = it },
+            Box(
+                Modifier.align(Alignment.TopStart).fillMaxWidth()
+                    .offset { IntOffset(0, maxOf(pinAt, slotY() ?: 100000f).toInt()) }
+                    .padding(horizontal = 14.dp)
+                    .onSizeChanged { barHeight = it.height },
+            ) {
+                TopBar(haze = haze, showTitle = stuck, pal, title, searching = searching, query = query, onQuery = { query = it },
                     onSearch = { searching = true }, onCloseSearch = { searching = false; query = "" },
-                    onMenu = { menu = true }, view = SortState.view, onView = { showView = true }, onSort = { showSort = true }, onMore = { showHomeMore = true },
+                    onMenu = { menu = true }, onSort = { showSort = true }, onMore = { showHomeMore = true },
                     colorsOpen = colorsOpen || colorFilter != 0, colorFilter = colorFilter, onPick = { colorFilter = it },
                     onCloseColors = { colorsOpen = false; colorFilter = 0 })
             }
@@ -461,7 +461,9 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { showHomeMore = false })
                 }
                 AnimatedVisibility(
-                    showHomeMore, modifier = Modifier.align(Alignment.TopEnd).padding(end = 14.dp, top = top + 60.dp),
+                    showHomeMore,
+                    // Opens just under the top bar, wherever the bar is.
+                    modifier = Modifier.align(Alignment.TopEnd).offset { IntOffset(0, (maxOf(pinAt, slotY() ?: pinAt) + barHeight).toInt()) }.padding(end = 14.dp),
                     enter = fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)),
                     exit = fadeOut(tween(140)),
                 ) {
@@ -473,6 +475,21 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         @Composable fun group(name: String) =
                             Text(name, color = pal.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                         @Composable fun divider() = Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(pal.muted.copy(alpha = 0.18f)))
+                        group("View")
+                        ViewMode.values().forEach { v ->
+                            val src = remember { MutableInteractionSource() }
+                            Row(
+                                Modifier.fillMaxWidth().height(46.dp).pressScale(src, 0.97f)
+                                    .clickable(interactionSource = src, indication = null) { SortState.chooseView(v); showHomeMore = false },
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            ) {
+                                val on = SortState.view == v
+                                Glyph(v.glyph, if (on) NotesBlue else pal.text, 20.dp, false)
+                                Text(v.label, fontSize = 17.sp, color = if (on) NotesBlue else pal.text, modifier = Modifier.weight(1f))
+                                if (on) Glyph(G.Tick, NotesBlue, 18.dp, false)
+                            }
+                        }
+                        divider()
                         group("Notes")
                         MoreItem("Select notes", pal) { showHomeMore = false; selectMode = true }
                         MoreItem(if (colorsOpen || colorFilter != 0) "Hide colour filter" else "Filter by colour", pal) {
@@ -483,9 +500,6 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         group("Folders")
                         MoreItem("New folder", pal) { showHomeMore = false; editNotebook = Notebook("", "") }
                         MoreItem("Manage folders", pal) { showHomeMore = false; manage = true }
-                        divider()
-                        MoreItem("Trash", pal) { showHomeMore = false; onTrash() }
-                        MoreItem("Settings", pal) { showHomeMore = false; onSettings() }
                     }
                 }
             }
@@ -601,24 +615,6 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 }
             }
         }
-        if (showView) GlassSheet(pal, onDismiss = { showView = false }) {
-            SheetTitle("View", pal)
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ViewMode.values().forEach { v ->
-                    val g = v.glyph
-                    val on = SortState.view == v
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (on) NotesBlue.copy(alpha = 0.16f) else pal.btnSoft)
-                            .border(1.5.dp, if (on) NotesBlue else Color.Transparent, RoundedCornerShape(16.dp))
-                            .clickable { SortState.chooseView(v); showView = false }.padding(vertical = 14.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Glyph(g, if (on) NotesBlue else pal.text, 24.dp, false)
-                        Text(v.label, color = if (on) NotesBlue else pal.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
-                    }
-                }
-            }
-        }
         if (moving) MoveSheet(
             pal, onClose = { moving = false },
             onPick = { nb ->
@@ -663,7 +659,7 @@ private fun SegButton(g: G, pal: Pal, haze: HazeState?, first: Boolean, last: Bo
 private fun TopBar(
     haze: HazeState?, showTitle: Boolean, pal: Pal, title: String,
     searching: Boolean, query: String, onQuery: (String) -> Unit, onSearch: () -> Unit, onCloseSearch: () -> Unit,
-    onMenu: () -> Unit, view: ViewMode, onView: () -> Unit, onSort: () -> Unit, onMore: () -> Unit,
+    onMenu: () -> Unit, onSort: () -> Unit, onMore: () -> Unit,
     colorsOpen: Boolean, colorFilter: Int, onPick: (Int) -> Unit, onCloseColors: () -> Unit,
 ) {
     fun Modifier.surface(shape: androidx.compose.ui.graphics.Shape) =
@@ -700,14 +696,13 @@ private fun TopBar(
                         contentAlignment = Alignment.Center,
                     ) { Glyph(G.Menu, pal.text, 20.dp, menuPressed) }
                     Box(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                        androidx.compose.animation.AnimatedVisibility(visible = showTitle, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
+                        androidx.compose.animation.AnimatedVisibility(visible = showTitle, enter = fadeIn(tween(320)), exit = fadeOut(tween(220))) {
                             Text(title, color = pal.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         SegButton(G.Search, pal, haze, first = true, last = false, onClick = onSearch)
-                        SegButton(view.glyph, pal, haze, first = false, last = false, onClick = onView)
-                        SegButton(G.Sort, pal, haze, first = false, last = false, onClick = onSort)
+                        SegButton(G.SortLines, pal, haze, first = false, last = false, onClick = onSort)
                         SegButton(G.More, pal, haze, first = false, last = true, onClick = onMore)
                     }
                 }

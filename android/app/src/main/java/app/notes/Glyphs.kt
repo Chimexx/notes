@@ -32,7 +32,7 @@ enum class Move { None, Rotate, ShiftX, ShiftY }
  */
 enum class G(val d: String, val move: Move = Move.None, val amount: Float = 0f, val part: String? = null, val stroke: Float = 1.8f) {
     Menu("M 4 6 h 16 M 4 12 h 16 M 4 18 h 16"),
-    Search("M 18 11 a 7 7 0 1 1 -14 0 a 7 7 0 1 1 14 0 z M 16 16 l 5 5"),
+    Search("M 18.5 11 a 7.5 7.5 0 1 1 -15 0 a 7.5 7.5 0 1 1 15 0 z M 16.6 16.6 l 3 3"),
     Pen("M 4 20 l 1 -4.5 L 16.5 4 a 2.1 2.1 0 0 1 3 3 L 8 18.5 z", Move.Rotate, -12f),
     Back("M 15 5 l -7 7 l 7 7", Move.ShiftX, -3f),
     Clip("M 20 11.5 l -8 8 a 5 5 0 0 1 -7 -7 l 8.5 -8.5 a 3.4 3.4 0 0 1 4.8 4.8 L 10 17 a 1.7 1.7 0 0 1 -2.4 -2.4 l 7.4 -7.4", Move.Rotate, 10f),
@@ -64,6 +64,8 @@ enum class G(val d: String, val move: Move = Move.None, val amount: Float = 0f, 
     Plus("M 12 5 L 12 19 M 5 12 L 19 12"),
     Folder("M 3 7.5 C 3 6.4 3.9 5.5 5 5.5 L 9 5.5 L 11 8 L 19 8 C 20.1 8 21 8.9 21 10 L 21 17 C 21 18.1 20.1 19 19 19 L 5 19 C 3.9 19 3 18.1 3 17 Z"),
     Tag("M 3 12 V 4 a 1 1 0 0 1 1 -1 h 8 l 9 9 a 1.5 1.5 0 0 1 0 2 l -6 6 a 1.5 1.5 0 0 1 -2 0 z M 8 8 v 0.01"),
+    Tick("M 5 12.5 L 9.5 17 L 19 7.5"),
+    SortLines("M 4 7 h 16 M 7 12 h 10 M 10 17 h 4"),
     Sort("M 7 5 L 7 19 M 3.5 15.5 L 7 19 L 10.5 15.5 M 17 19 L 17 5 M 13.5 8.5 L 17 5 L 20.5 8.5"),
     Phone("M 8 3 h 8 a 1.5 1.5 0 0 1 1.5 1.5 v 15 a 1.5 1.5 0 0 1 -1.5 1.5 h -8 a 1.5 1.5 0 0 1 -1.5 -1.5 v -15 a 1.5 1.5 0 0 1 1.5 -1.5 z M 11 18 h 2"),
     Laptop("M 5 6 h 14 a 1 1 0 0 1 1 1 v 8 a 1 1 0 0 1 -1 1 h -14 a 1 1 0 0 1 -1 -1 v -8 a 1 1 0 0 1 1 -1 z M 2.5 19 h 19");
