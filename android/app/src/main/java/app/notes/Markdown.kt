@@ -166,7 +166,27 @@ fun mdToggleTask(v: TextFieldValue, offset: Int): TextFieldValue? {
 
 /** Enter at the end of a list item starts the next one: "1. a" gives "2. ", "- a" gives "- ", "- [ ] a" gives "- [ ] ".
  *  Enter on an empty item ends the list. Anything else is returned unchanged. */
-fun mdContinueList(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
+/**
+ * Pressing Enter should add a line break and nothing else. Some keyboards also swap the word being typed for
+ * their top suggestion when Enter is pressed; when that happens, keep the word as typed.
+ */
+private fun keepTypedWordOnEnter(old: TextFieldValue, new: TextFieldValue): TextFieldValue {
+    if (old.composition == null || !old.selection.collapsed || !new.selection.collapsed) return new
+    val at = old.selection.start
+    if (at > old.text.length) return new
+    val plain = old.text.substring(0, at) + "\n" + old.text.substring(at)
+    if (new.text == plain) return new
+    val c = new.selection.start
+    if (c < 1 || c > new.text.length || new.text[c - 1] != '\n') return new
+    // Same text after the caret, and the only other difference is inside the word that was being typed.
+    if (!new.text.endsWith(old.text.substring(at))) return new
+    val comp = old.composition!!
+    if (comp.end != at || new.text.length - plain.length > 40) return new
+    return TextFieldValue(plain, TextRange(at + 1))
+}
+
+fun mdContinueList(old: TextFieldValue, input: TextFieldValue): TextFieldValue {
+    val new = keepTypedWordOnEnter(old, input)
     if (new.text.length != old.text.length + 1 || !new.selection.collapsed) return new
     val c = new.selection.start
     if (c < 1 || new.text[c - 1] != '\n') return new

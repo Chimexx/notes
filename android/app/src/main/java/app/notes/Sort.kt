@@ -23,7 +23,14 @@ enum class NoteSort(val label: String, val byTitle: Boolean = false, val created
     }
 }
 
+enum class ViewMode(val label: String, val columns: Int) {
+    LargeGrid("Large grid", 2), SmallGrid("Small grid", 3), List("List", 1), SimpleList("Simple list", 1)
+}
+
 object SortState {
+    var view by mutableStateOf(ViewMode.SmallGrid)
+        private set
+
     var mode by mutableStateOf(NoteSort.ModifiedNew)
         private set
     private var prefs: android.content.SharedPreferences? = null
@@ -31,10 +38,16 @@ object SortState {
     fun init(ctx: Context) {
         prefs = ctx.applicationContext.getSharedPreferences("sort", Context.MODE_PRIVATE)
         mode = NoteSort.values().firstOrNull { it.name == prefs?.getString("mode", null) } ?: NoteSort.ModifiedNew
+        view = ViewMode.values().firstOrNull { it.name == prefs?.getString("view", null) } ?: ViewMode.SmallGrid
     }
 
     fun set(m: NoteSort) {
         mode = m
         prefs?.edit()?.putString("mode", m.name)?.apply()
+    }
+
+    fun setView(v: ViewMode) {
+        view = v
+        prefs?.edit()?.putString("view", v.name)?.apply()
     }
 }

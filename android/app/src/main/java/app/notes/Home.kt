@@ -43,6 +43,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.Dp
 import dev.chrisbanes.haze.HazeState
@@ -134,13 +135,13 @@ private fun letterTitle(n: Note): String {
     return if (c.isDigit()) "#" else c.uppercaseChar().toString()
 }
 
-private fun buildEntries(notes: List<Note>, sort: NoteSort): List<Entry> {
+private fun buildEntries(notes: List<Note>, sort: NoteSort, columns: Int): List<Entry> {
     val out = ArrayList<Entry>()
     var index = 0
     fun add(title: String, list: List<Note>) {
         if (list.isEmpty()) return
         out.add(Entry.Heading(title))
-        list.chunked(3).forEach { out.add(Entry.Cards(it, index)); index += it.size }
+        list.chunked(columns).forEach { out.add(Entry.Cards(it, index)); index += it.size }
     }
     add("Favorites", notes.filter { it.favorite })
     add("Quick notes", notes.filter { it.quick })
@@ -226,6 +227,16 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 
     val listState = rememberLazyListState()
     val haze = remember { HazeState() }
+    // Scrolling on through the notes tucks the pinned colours away; scrolling back brings them out again.
+    var scrollingOn by remember { mutableStateOf(false) }
+    val scrollDir = remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): Offset {
+                if (available.y < -3f) scrollingOn = true else if (available.y > 3f) scrollingOn = false
+                return Offset.Zero
+            }
+        }
+    }
     val blurRadius by animateDpAsState(if (menu || manage || editNotebook != null) 10.dp else 0.dp, tween(240), label = "blur")
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -238,20 +249,24 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
         }
     }
     val stamp = "$section/$colorFilter"
-    val entries = buildEntries(notes, SortState.mode)
+    val view = SortState.view
+    val entries = buildEntries(notes, SortState.mode, view.columns)
 
+    val barCollapsed = stuck && scrollingOn
     Box(Modifier.fillMaxSize().background(pal.screen)) {
         Box(Modifier.fillMaxSize().blur(blurRadius)) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top + 12.dp, bottom = bottom + 110.dp),
                 // One blur source: the whole list. The bars float above it and blur what scrolls beneath.
-                modifier = Modifier.fillMaxSize().haze(haze),
+                modifier = Modifier.fillMaxSize().nestedScroll(scrollDir).haze(haze),
             ) {
                 item {
                     // Both headings share one height, so entering select mode does not shift the notes.
-                    androidx.compose.animation.Crossfade(selectMode, Modifier.fillMaxWidth().height(108.dp), animationSpec = tween(180), label = "head") { picking ->
-                    if (picking) Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // One UI: a tall, calm title area (about a third of the screen) that scrolls away.
+                    val headH = maxOf(200.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.30f).dp - top)
+                    androidx.compose.animation.Crossfade(selectMode, Modifier.fillMaxWidth().height(headH), animationSpec = tween(180), label = "head") { picking ->
+                    if (picking) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(if (selected.isEmpty()) "Select notes" else "${selected.size} selected", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, color = pal.text)
                         val everything = notes.isNotEmpty() && selected.size == notes.size
                         Row(
@@ -262,7 +277,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                             Radio(everything, 22.dp)
                             Text("All", color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         }
-                    } else Box(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth().padding(top = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    } else Box(Modifier.fillMaxSize()) { Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(title, fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.SemiBold, color = pal.text, textAlign = TextAlign.Center)
                         val nbs = Store.notebooks.size
                         val sub = (if (section == "all" && colorFilter == 0) "$nbs ${if (nbs == 1) "folder" else "folders"} · " else "") +
@@ -271,7 +286,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                             modifier = Modifier.padding(top = 4.dp))
                     }
                     Box(
-                        Modifier.align(Alignment.TopEnd).padding(top = 26.dp).size(40.dp).glass(CircleShape, pal)
+                        Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp).size(40.dp).glass(CircleShape, pal)
                             .clickable { showSort = true },
                         contentAlignment = Alignment.Center,
                     ) { Glyph(G.Sort, pal.text, 20.dp, false) }
@@ -280,7 +295,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 }
                 item {
                     Box(Modifier.graphicsLayer { alpha = if (stuck) 0f else 1f }) {
-                        FilterPill(pal, null, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
+                        FilterPill(pal, null, colorFilter, collapsed = false, onMenu = { menu = true }, onPick = { colorFilter = it })
                     }
                 }
                 if (section == "all" && colorFilter == 0 && Store.notebooks.isNotEmpty()) item {
@@ -331,16 +346,17 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         is Entry.Heading -> Text(e.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = pal.text,
                             modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 10.dp))
                         is Entry.Cards -> Row(
-                            Modifier.fillMaxWidth().padding(bottom = 14.dp),
+                            Modifier.fillMaxWidth().padding(bottom = when (view) { ViewMode.SimpleList -> 0.dp; ViewMode.List -> 10.dp; else -> 14.dp }),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             e.notes.forEachIndexed { i, n ->
                                 Box(Modifier.weight(1f)) {
                                     NoteTile(
-                                        n, pal, stamp, (e.firstIndex + i) * 25L,
+                                        n, pal, stamp, (e.firstIndex + i) * 25L, view = view,
                                         selectMode = selectMode, isSelected = n.id in selected,
                                         dragging = dragNote == n.id,
-                                        onDragStart = { p -> selectMode = true; if (n.id !in selected) selected = selected + n.id; dragNote = n.id; dragPos = p },
+                                        onHold = { selectMode = true; if (n.id !in selected) selected = selected + n.id },
+                                        onDragStart = { p -> dragNote = n.id; dragPos = p },
                                         onDrag = { p -> dragPos = p },
                                         onDragEnd = {
                                             val t = folderAt()
@@ -355,14 +371,14 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                                     ) { if (selectMode) toggle(n.id) else onOpen(n.id) }
                                 }
                             }
-                            repeat(3 - e.notes.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(view.columns - e.notes.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
             }
 
-            if (stuck) Box(Modifier.align(Alignment.TopCenter).padding(start = 14.dp, end = 14.dp, top = top - 6.dp)) {
-                FilterPill(pal, haze, colorFilter, onMenu = { menu = true }, onPick = { colorFilter = it })
+            if (stuck) Box(Modifier.align(Alignment.TopStart).padding(start = 14.dp, end = 14.dp, top = top - 6.dp)) {
+                FilterPill(pal, haze, colorFilter, collapsed = barCollapsed, onMenu = { menu = true }, onPick = { colorFilter = it })
             }
             AnimatedVisibility(
                 selectMode, Modifier.align(Alignment.BottomCenter),
@@ -542,7 +558,22 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             }
         }
         if (showSort) GlassSheet(pal, onDismiss = { showSort = false }) {
-            SheetTitle("Sort notes", pal)
+            SheetTitle("View", pal)
+            Row(Modifier.fillMaxWidth().padding(bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(ViewMode.LargeGrid to G.GridLarge, ViewMode.SmallGrid to G.GridSmall, ViewMode.List to G.ListThumb, ViewMode.SimpleList to G.ListSimple).forEach { (v, g) ->
+                    val on = SortState.view == v
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (on) NotesBlue.copy(alpha = 0.16f) else pal.btnSoft)
+                            .border(1.5.dp, if (on) NotesBlue else Color.Transparent, RoundedCornerShape(16.dp))
+                            .clickable { SortState.setView(v) }.padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Glyph(g, if (on) NotesBlue else pal.text, 24.dp, false)
+                        Text(v.label, color = if (on) NotesBlue else pal.text, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 6.dp))
+                    }
+                }
+            }
+            SheetTitle("Sort", pal)
             NoteSort.values().forEach { m ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { SortState.set(m); showSort = false }
@@ -573,40 +604,50 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 // ---------- the sticky glass pill: menu button, All, six colour dots ----------
 
 @Composable
-private fun FilterPill(pal: Pal, haze: HazeState?, filter: Int, onMenu: () -> Unit, onPick: (Int) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)
-            .then(if (haze != null) Modifier.frosted(RoundedCornerShape(26.dp), pal, haze) else Modifier.glass(RoundedCornerShape(26.dp), pal))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconBtn(G.Menu, pal.text, onClick = onMenu)
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            val allSource = remember { MutableInteractionSource() }
-            Box(
-                Modifier.padding(end = 4.dp).pressScale(allSource).height(32.dp).clip(RoundedCornerShape(16.dp))
-                    .border(1.5.dp, if (filter == 0) pal.accent else Color.Transparent, RoundedCornerShape(16.dp))
-                    .clickable(interactionSource = allSource, indication = null) { onPick(0) }
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text("All", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-            LabelColors.forEachIndexed { i, c ->
-                val on = filter == i + 1
-                val src = remember { MutableInteractionSource() }
-                Box(
-                    Modifier.size(width = 38.dp, height = 44.dp).pressScale(src)
-                        .clickable(interactionSource = src, indication = null) { onPick(if (on) 0 else i + 1) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    // Selected: a 3 dp gap in the screen colour, then a 2 dp ring in the text colour.
+private fun FilterPill(pal: Pal, haze: HazeState?, filter: Int, collapsed: Boolean, onMenu: () -> Unit, onPick: (Int) -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)) {
+        // The colours keep a fixed width while they slide away, so the pill shrinks smoothly to the menu button.
+        val colorsW = maxWidth - 12.dp - 44.dp
+        Row(
+            Modifier
+                .then(if (haze != null) Modifier.frosted(RoundedCornerShape(26.dp), pal, haze) else Modifier.glass(RoundedCornerShape(26.dp), pal))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconBtn(G.Menu, pal.text, onClick = onMenu)
+            AnimatedVisibility(
+                !collapsed,
+                enter = androidx.compose.animation.expandHorizontally(tween(260), expandFrom = Alignment.Start) + fadeIn(tween(200, delayMillis = 60)),
+                exit = androidx.compose.animation.shrinkHorizontally(tween(240), shrinkTowards = Alignment.Start) + fadeOut(tween(120)),
+            ) {
+                Row(Modifier.width(colorsW), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    val allSource = remember { MutableInteractionSource() }
                     Box(
-                        Modifier.size(20.dp).drawBehind {
-                            if (on) {
-                                drawCircle(pal.text, radius = size.minDimension / 2 + 5.dp.toPx())
-                                drawCircle(pal.screen, radius = size.minDimension / 2 + 3.dp.toPx())
-                            }
-                        }.clip(CircleShape).background(c)
-                    )
+                        Modifier.padding(end = 4.dp).pressScale(allSource).height(32.dp).clip(RoundedCornerShape(16.dp))
+                            .border(1.5.dp, if (filter == 0) pal.accent else Color.Transparent, RoundedCornerShape(16.dp))
+                            .clickable(interactionSource = allSource, indication = null) { onPick(0) }
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("All", color = pal.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                    LabelColors.forEachIndexed { i, c ->
+                        val on = filter == i + 1
+                        val src = remember { MutableInteractionSource() }
+                        Box(
+                            Modifier.size(width = 38.dp, height = 44.dp).pressScale(src)
+                                .clickable(interactionSource = src, indication = null) { onPick(if (on) 0 else i + 1) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            // Selected: a 3 dp gap in the screen colour, then a 2 dp ring in the text colour.
+                            Box(
+                                Modifier.size(20.dp).drawBehind {
+                                    if (on) {
+                                        drawCircle(pal.text, radius = size.minDimension / 2 + 5.dp.toPx())
+                                        drawCircle(pal.screen, radius = size.minDimension / 2 + 3.dp.toPx())
+                                    }
+                                }.clip(CircleShape).background(c)
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -638,20 +679,19 @@ private class FoldShape(val fold: Float) : androidx.compose.ui.graphics.Shape {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun NoteTile(
-    n: Note, pal: Pal, stamp: String, delayMs: Long,
+    n: Note, pal: Pal, stamp: String, delayMs: Long, view: ViewMode = ViewMode.SmallGrid,
     selectMode: Boolean = false, isSelected: Boolean = false, dragging: Boolean = false,
-    onDragStart: (Offset) -> Unit = {}, onDrag: (Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
+    onHold: () -> Unit = {}, onDragStart: (Offset) -> Unit = {}, onDrag: (Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
     onClick: () -> Unit,
 ) {
     var origin by remember { mutableStateOf(Offset.Zero) }
+    val holdCb by rememberUpdatedState(onHold)
     val startCb by rememberUpdatedState(onDragStart)
     val dragCb by rememberUpdatedState(onDrag)
     val endCb by rememberUpdatedState(onDragEnd)
     val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
     val density = LocalDensity.current
-    val fold by animateFloatAsState(if (pressed) 24f else 17f, tween(220), label = "fold")
-    val foldPx = with(density) { fold.dp.toPx() }
+    val foldPx = with(density) { 17.dp.toPx() }
     val dens = density.density
     val hasFold = n.label > 0
     val locked = Gate.isLocked(n)
@@ -666,41 +706,47 @@ fun NoteTile(
     val paper = if (locked) pal.lockedPaper else PaperColors[n.paper % PaperColors.size]
     val foldColor = if (hasFold) LabelColors[n.label - 1] else Color.Transparent
     val dateText = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(n.updatedAt))
+    val slop = with(density) { 10.dp.toPx() }
 
-    Column(
-        Modifier.fillMaxWidth().pressScale(source)
-            .graphicsLayer { alpha = a * (if (dragging) 0.35f else 1f); scaleX = s; scaleY = s; translationY = with(density) { ty.dp.toPx() } }
-            .onGloballyPositioned { origin = it.positionInRoot() }
-            .pointerInput(Unit) {
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { o -> startCb(origin + o) },
-                    onDrag = { c, _ -> c.consume(); dragCb(origin + c.position) },
-                    onDragEnd = { endCb() },
-                    onDragCancel = { endCb() },
-                )
-            }
-            .combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = {}),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(Modifier.fillMaxWidth().height(100.dp)) {
-            val shape = RoundedCornerShape(14.dp)
+    // Holding selects the note with no other visual change; the drag ghost only appears once the finger moves.
+    val root = Modifier.fillMaxWidth()
+        .graphicsLayer { alpha = a * (if (dragging) 0.35f else 1f); scaleX = s; scaleY = s; translationY = with(density) { ty.dp.toPx() } }
+        .onGloballyPositioned { origin = it.positionInRoot() }
+        .pointerInput(Unit) {
+            var start = Offset.Zero
+            var moved = false
+            detectDragGesturesAfterLongPress(
+                onDragStart = { o -> start = o; moved = false; holdCb() },
+                onDrag = { c, _ ->
+                    c.consume()
+                    if (!moved && (c.position - start).getDistance() > slop) { moved = true; startCb(origin + c.position) }
+                    if (moved) dragCb(origin + c.position)
+                },
+                onDragEnd = { if (moved) endCb(); moved = false },
+                onDragCancel = { if (moved) endCb(); moved = false },
+            )
+        }
+        .combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = {})
+
+    @Composable
+    fun Card(mod: Modifier, big: Boolean, showRadio: Boolean) {
+        Box(mod) {
             Box(
-                Modifier.fillMaxSize().clip(shape).then(if (hasFold) Modifier.clip(FoldShape(foldPx)) else Modifier).background(paper),
+                Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).then(if (hasFold) Modifier.clip(FoldShape(foldPx)) else Modifier).background(paper),
             ) {
                 if (!locked) {
                     Text(
                         plainPreview(n.body),
-                        color = CardInk, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 5, overflow = TextOverflow.Clip,
+                        color = CardInk, fontSize = if (big) 13.sp else 11.sp, lineHeight = if (big) 18.sp else 15.sp,
+                        maxLines = if (big) 8 else 5, overflow = TextOverflow.Clip,
                         modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = if (hasFold) 30.dp else 10.dp),
                     )
                 } else {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(G.Lock, if (pal.dark) Color(0xFFB9C1CE) else CardInk, 30.dp, pressed) }
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Glyph(G.Lock, if (pal.dark) Color(0xFFB9C1CE) else CardInk, if (big) 36.dp else 28.dp, false) }
                 }
             }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = selectMode, modifier = Modifier.padding(8.dp),
-                enter = androidx.compose.animation.scaleIn(tween(170), initialScale = 0.6f) + fadeIn(tween(170)),
-                exit = androidx.compose.animation.scaleOut(tween(130), targetScale = 0.6f) + fadeOut(tween(130)),
+            if (showRadio) androidx.compose.animation.AnimatedVisibility(
+                visible = selectMode, modifier = Modifier.padding(8.dp), enter = fadeIn(tween(150)), exit = fadeOut(tween(120)),
             ) { Radio(isSelected, 22.dp) }
             if (hasFold) {
                 Box(
@@ -722,13 +768,42 @@ fun NoteTile(
                 )
             }
         }
-        Text(
-            n.title.ifBlank { "Untitled" }, color = pal.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(dateText, color = pal.muted, fontSize = 12.sp)
-            if (n.favorite) Glyph(G.Star, Gold, 13.dp, pressed, filled = true)
+    }
+
+    @Composable
+    fun Meta(titleSize: Int) {
+        Text(n.title.ifBlank { "Untitled" }, color = pal.text, fontSize = titleSize.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(dateText, color = pal.muted, fontSize = 13.sp)
+            if (n.favorite) Glyph(G.Star, Gold, 13.dp, false, filled = true)
+        }
+    }
+
+    when (view) {
+        ViewMode.LargeGrid, ViewMode.SmallGrid -> Column(root, horizontalAlignment = Alignment.CenterHorizontally) {
+            val big = view == ViewMode.LargeGrid
+            Card(Modifier.fillMaxWidth().height(if (big) 170.dp else 100.dp), big, true)
+            Text(
+                n.title.ifBlank { "Untitled" }, color = pal.text, fontSize = if (big) 15.sp else 14.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(dateText, color = pal.muted, fontSize = 12.sp)
+                if (n.favorite) Glyph(G.Star, Gold, 13.dp, false, filled = true)
+            }
+        }
+        ViewMode.List -> Row(root.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Card(Modifier.size(76.dp), false, true)
+            Column(Modifier.weight(1f).padding(start = 18.dp)) { Meta(17) }
+        }
+        ViewMode.SimpleList -> Row(root.padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selectMode, enter = fadeIn(tween(150)) + androidx.compose.animation.expandHorizontally(tween(180)),
+                exit = fadeOut(tween(120)) + androidx.compose.animation.shrinkHorizontally(tween(160)),
+            ) { Box(Modifier.padding(end = 14.dp)) { Radio(isSelected, 22.dp) } }
+            if (hasFold) Box(Modifier.padding(end = 12.dp).size(10.dp).clip(CircleShape).background(foldColor))
+            Column(Modifier.weight(1f)) { Meta(17) }
+            if (locked) Glyph(G.Lock, pal.muted, 18.dp, false)
         }
     }
 }
