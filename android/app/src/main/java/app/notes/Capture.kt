@@ -350,7 +350,7 @@ class QuickReminderActivity : ComponentActivity() {
         enableEdgeToEdge()
         Store.init(this); Sync.init(this); ThemeState.init(this); Reminders.init(this)
         // A stronger blur than quick notes, without dimming, so the home screen still shows through softly.
-        blurBehind(radius = 70)
+        blurBehind(radius = 100)
         setContent { CaptureTheme { QuickReminderSheet { finish() } } }
     }
 }
