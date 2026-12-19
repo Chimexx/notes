@@ -643,15 +643,15 @@ private fun SegButton(g: G, pal: Pal, haze: HazeState?, first: Boolean, last: Bo
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     val shape = RoundedCornerShape(
-        topStart = if (first) 26.dp else 10.dp, bottomStart = if (first) 26.dp else 10.dp,
-        topEnd = if (last) 26.dp else 10.dp, bottomEnd = if (last) 26.dp else 10.dp,
+        topStart = if (first) 22.dp else 8.dp, bottomStart = if (first) 22.dp else 8.dp,
+        topEnd = if (last) 22.dp else 8.dp, bottomEnd = if (last) 22.dp else 8.dp,
     )
     Box(
-        Modifier.size(width = 50.dp, height = 52.dp).pressScale(src)
+        Modifier.size(width = 42.dp, height = 44.dp).pressScale(src)
             .then(if (haze != null) Modifier.frosted(shape, pal, haze, elevation = 8.dp) else Modifier.glass(shape, pal))
             .clickable(interactionSource = src, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Glyph(g, tint, 22.dp, pressed) }
+    ) { Glyph(g, tint, 19.dp, pressed) }
 }
 
 /**
@@ -677,7 +677,7 @@ private fun TopBar(
                 val focus = remember { androidx.compose.ui.focus.FocusRequester() }
                 LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
                 Row(
-                    Modifier.fillMaxWidth().height(52.dp).surface(RoundedCornerShape(26.dp)).padding(horizontal = 4.dp),
+                    Modifier.fillMaxWidth().height(44.dp).surface(RoundedCornerShape(22.dp)).padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconBtn(G.Back, pal.text, onClick = onCloseSearch)
@@ -695,16 +695,16 @@ private fun TopBar(
                     val menuSrc = remember { MutableInteractionSource() }
                     val menuPressed by menuSrc.collectIsPressedAsState()
                     Box(
-                        Modifier.size(52.dp).pressScale(menuSrc).surface(CircleShape)
+                        Modifier.size(44.dp).pressScale(menuSrc).surface(CircleShape)
                             .clickable(interactionSource = menuSrc, indication = null, onClick = onMenu),
                         contentAlignment = Alignment.Center,
-                    ) { Glyph(G.Menu, pal.text, 22.dp, menuPressed) }
+                    ) { Glyph(G.Menu, pal.text, 20.dp, menuPressed) }
                     Box(Modifier.weight(1f).padding(horizontal = 14.dp)) {
                         androidx.compose.animation.AnimatedVisibility(visible = showTitle, enter = fadeIn(tween(200)), exit = fadeOut(tween(120))) {
                             Text(title, color = pal.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         SegButton(G.Search, pal, haze, first = true, last = false, onClick = onSearch)
                         SegButton(view.glyph, pal, haze, first = false, last = false, onClick = onView)
                         SegButton(G.Sort, pal, haze, first = false, last = false, onClick = onSort)
