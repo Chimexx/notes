@@ -259,115 +259,115 @@ struct ReminderEditorSheet: View {
     var body: some View {
         let d = draft
         let next = d.next()
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(isNew ? "New reminder" : "Edit reminder").font(.system(size: 18, weight: .semibold)).foregroundStyle(Palette.ink)
-                Spacer()
-                Button(action: { pinned.toggle() }) { Glyph(g: .pin, size: 18, color: pinned ? Palette.blue : Mac.muted, fill: pinned) }
-                    .buttonStyle(.plain).help(pinned ? "Unpin" : "Pin to top")
-            }
-            TextField("What should I remind you about?", text: $title)
-                .textFieldStyle(.plain).font(.system(size: 17, weight: .medium))
-                .padding(.horizontal, 12).frame(height: 40)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Mac.hover))
-                .onChange(of: title) { _ in chosen = nil }
-
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(Suggest.choices(title)) { s in
-                        Button(action: { apply(s) }) {
-                            HStack(spacing: 5) {
-                                if s.detected { Glyph(g: .sparkle, size: 12, color: Palette.blue) }
-                                Text(s.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.ink)
-                            }
-                            .padding(.horizontal, 11).frame(height: 28)
-                            .background(Capsule().fill(s.detected ? Palette.blue.opacity(0.14) : Mac.hover))
-                            .overlay(Capsule().stroke(chosen == s.label || s.detected ? Palette.blue : Color.clear, lineWidth: 1))
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(PressStyle())
-                    }
+        VStack(spacing: 0) {
+            // A standard macOS settings-style form: grouped sections, native fields, pickers and toggles.
+            Form {
+                Section {
+                    TextField("Title", text: $title, prompt: Text("What should I remind you about?"))
+                        .onChange(of: title) { _ in chosen = nil }
+                    TextField("Notes", text: $details, prompt: Text("Optional"), axis: .vertical)
+                        .lineLimit(1...4)
                 }
-            }
 
-            VStack(alignment: .leading, spacing: 10) {
-                Text(whenText(next ?? d.anchor, allDay: allDay)).font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(next == nil ? Color(hex: 0xE5534B) : Palette.ink)
-                Text(next == nil ? "This time has passed. Pick a later time or make it repeat." : (rule == .none ? "Does not repeat" : Recur.describe(d)))
-                    .font(.system(size: 12)).foregroundStyle(next == nil ? Color(hex: 0xE5534B) : Mac.muted)
-                HStack(alignment: .top, spacing: 18) {
-                    DatePicker("", selection: $at, displayedComponents: .date)
-                        .datePickerStyle(.graphical).labelsHidden().frame(width: 230)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle("All day", isOn: $allDay).toggleStyle(.switch)
-                        if !allDay {
-                            DatePicker("Time", selection: $at, displayedComponents: .hourAndMinute)
-                                .datePickerStyle(.stepperField)
-                            HStack(spacing: 6) {
-                                ForEach([9, 12, 15, 18, 21], id: \.self) { h in
-                                    let on = Calendar.current.component(.hour, from: at) == h && Calendar.current.component(.minute, from: at) == 0
-                                    Button(action: { at = Calendar.current.date(bySettingHour: h, minute: 0, second: 0, of: at) ?? at; chosen = nil }) {
-                                        Text(h == 12 ? "12 PM" : h < 12 ? "\(h) AM" : "\(h - 12) PM").font(.system(size: 11.5, weight: .medium))
-                                            .foregroundStyle(on ? Color.white : Palette.ink)
-                                            .padding(.horizontal, 8).frame(height: 24)
-                                            .background(Capsule().fill(on ? Palette.blue : Mac.hover))
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                        Text("Repeat").font(.system(size: 12, weight: .semibold)).foregroundStyle(Mac.muted).padding(.top, 4)
+                Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            ForEach(RepeatRule.allCases) { r in CatChip(text: r.short, on: rule == r, dot: nil) { rule = r; chosen = nil } }
+                            ForEach(Suggest.choices(title)) { s in
+                                Button(action: { apply(s) }) {
+                                    if s.detected { Label(s.label, systemImage: "sparkles") } else { Text(s.label) }
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .tint(s.detected || chosen == s.label ? .accentColor : nil)
+                            }
                         }
-                        if rule == .weekly {
-                            let own = Recur.bit(Calendar.current.component(.weekday, from: at))
-                            let mask = weekdays == 0 ? own : weekdays
-                            HStack(spacing: 5) {
+                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    Text("Suggestions")
+                } footer: {
+                    if !title.isEmpty, Suggest.parse(title) != nil {
+                        Text("The first suggestion comes from what you typed.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+
+                Section {
+                    DatePicker("Date", selection: $at, displayedComponents: .date)
+                    Toggle("All day", isOn: $allDay)
+                    if !allDay {
+                        DatePicker("Time", selection: $at, displayedComponents: .hourAndMinute)
+                    }
+                    Picker("Repeat", selection: $rule) {
+                        Text("Never").tag(RepeatRule.none)
+                        Divider()
+                        Text("Every day").tag(RepeatRule.daily)
+                        Text("Every week").tag(RepeatRule.weekly)
+                        Text("Every month").tag(RepeatRule.monthly)
+                        Text("Every year").tag(RepeatRule.yearly)
+                    }
+                    .onChange(of: rule) { _ in chosen = nil }
+                    if rule == .weekly {
+                        let own = Recur.bit(Calendar.current.component(.weekday, from: at))
+                        let mask = weekdays == 0 ? own : weekdays
+                        LabeledContent("On") {
+                            HStack(spacing: 4) {
                                 ForEach(0..<7, id: \.self) { i in
-                                    let on = mask & (1 << i) != 0
-                                    Button(action: { let m = mask ^ (1 << i); weekdays = m == 0 ? own : m }) {
-                                        Text(String(weekdayShort[i].prefix(1))).font(.system(size: 12, weight: .semibold))
-                                            .foregroundStyle(on ? Color.white : Palette.ink)
-                                            .frame(width: 28, height: 28).background(Circle().fill(on ? Palette.blue : Mac.hover))
-                                    }
-                                    .buttonStyle(.plain).help(weekdayShort[i])
+                                    Toggle(String(weekdayShort[i].prefix(2)), isOn: Binding(
+                                        get: { mask & (1 << i) != 0 },
+                                        set: { _ in let m = mask ^ (1 << i); weekdays = m == 0 ? own : m }
+                                    ))
+                                    .toggleStyle(.button)
+                                    .controlSize(.small)
                                 }
                             }
                         }
                     }
+                } header: {
+                    Text("When")
+                } footer: {
+                    HStack(spacing: 6) {
+                        Image(systemName: next == nil ? "exclamationmark.triangle.fill" : "bell.fill")
+                            .foregroundStyle(next == nil ? Color.orange : Color.accentColor)
+                        Text(next == nil ? "This time has passed. Pick a later time or make it repeat."
+                             : whenText(next!, allDay: allDay) + (rule == .none ? "" : " · " + Recur.describe(d)))
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Picker("Category", selection: $category) {
+                        ForEach(RCategory.allCases) { c in
+                            Label { Text(c.label) } icon: { Image(systemName: "circle.fill").foregroundStyle(c.color) }.tag(c)
+                        }
+                    }
+                    Toggle("Pin to top", isOn: $pinned)
                 }
             }
-            .padding(14)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Mac.hover))
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
-            Text("Category").font(.system(size: 12, weight: .semibold)).foregroundStyle(Mac.muted)
-            HStack(spacing: 6) {
-                ForEach(RCategory.allCases) { c in CatChip(text: c.label, on: category == c, dot: c.color) { category = c } }
-            }
-            TextField("Add details", text: $details, axis: .vertical)
-                .textFieldStyle(.plain).font(.system(size: 13.5)).lineLimit(2...5)
-                .padding(10).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Mac.hover))
-
+            Divider()
             HStack {
                 if !isNew {
-                    Button("Delete", role: .destructive) { confirmDelete = true }.foregroundStyle(Color(hex: 0xE5534B))
+                    Button("Delete Reminder…", role: .destructive) { confirmDelete = true }
                 }
                 Spacer()
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
-                Button(isNew ? "Set reminder" : "Save") { ReminderStore.shared.save(draft); close() }
+                Button(isNew ? "Add Reminder" : "Save") { ReminderStore.shared.save(draft); close() }
                     .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || next == nil)
             }
+            .padding(.horizontal, 20).padding(.vertical, 14)
         }
-        .padding(22)
-        .frame(width: 600)
+        .frame(width: 480, height: 620)
+        .navigationTitle(isNew ? "New Reminder" : "Edit Reminder")
         .onAppear {
             guard !loaded else { return }
             loaded = true
             title = initial.title; details = initial.details
             at = initial.anchor > 0 ? Date(timeIntervalSince1970: Double(initial.anchor) / 1000)
-                : Calendar.current.date(bySettingHour: Calendar.current.component(.hour, from: Date()) + 1, minute: 0, second: 0, of: Date()) ?? Date().addingTimeInterval(3600)
+                : Calendar.current.date(bySettingHour: min(23, Calendar.current.component(.hour, from: Date()) + 1), minute: 0, second: 0, of: Date()) ?? Date().addingTimeInterval(3600)
             allDay = initial.allDay; rule = initial.repeatRule; weekdays = initial.weekdays
             category = initial.category; pinned = initial.pinned
         }
