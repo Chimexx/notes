@@ -1,31 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Three shortcuts: a quick note, a quick reminder, or the app. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_card" android:orientation="horizontal" android:gravity="center_vertical"
-    android:paddingTop="12dp" android:paddingBottom="12dp" android:paddingStart="6dp" android:paddingEnd="6dp">
-    <LinearLayout android:id="@+id/a_note" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-        android:orientation="vertical" android:gravity="center">
-        <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:background="@drawable/widget_circle_blue">
-            <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center" android:src="@drawable/ic_widget_note" android:contentDescription="@null" />
+<!-- A slim pill: "Take a quick note." on the left, reminder and open-app icons on the right. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="48dp" android:layout_gravity="center_vertical"
+        android:background="@drawable/widget_pill" android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingStart="6dp" android:paddingEnd="7dp">
+        <LinearLayout android:id="@+id/a_note" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:orientation="horizontal" android:gravity="center_vertical" android:paddingStart="12dp">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_widget_pen" android:contentDescription="@null" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp"
+                android:maxLines="1" android:ellipsize="end"
+                android:text="Take a quick note." android:textColor="@color/w_quick_text" android:textSize="17sp" />
+        </LinearLayout>
+        <FrameLayout android:id="@+id/a_reminder" android:layout_width="36dp" android:layout_height="36dp" android:background="@drawable/widget_circle_orange">
+            <ImageView android:layout_width="19dp" android:layout_height="19dp" android:layout_gravity="center" android:src="@drawable/ic_widget_bell" android:contentDescription="New reminder" />
         </FrameLayout>
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp"
-            android:text="Quick note" android:textColor="@color/w_label" android:textSize="13sp" android:fontFamily="sans-serif-medium" />
-    </LinearLayout>
-    <LinearLayout android:id="@+id/a_reminder" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-        android:orientation="vertical" android:gravity="center">
-        <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:background="@drawable/widget_circle_orange">
-            <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center" android:src="@drawable/ic_widget_bell" android:contentDescription="@null" />
+        <FrameLayout android:id="@+id/a_open" android:layout_width="36dp" android:layout_height="36dp" android:layout_marginStart="8dp" android:background="@drawable/widget_circle_slate">
+            <ImageView android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="center" android:src="@drawable/ic_widget_open" android:contentDescription="Open Notes" />
         </FrameLayout>
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp"
-            android:text="Reminder" android:textColor="@color/w_label" android:textSize="13sp" android:fontFamily="sans-serif-medium" />
     </LinearLayout>
-    <LinearLayout android:id="@+id/a_open" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
-        android:orientation="vertical" android:gravity="center">
-        <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:background="@drawable/widget_circle_slate">
-            <ImageView android:layout_width="26dp" android:layout_height="26dp" android:layout_gravity="center" android:src="@drawable/ic_widget_open" android:contentDescription="@null" />
-        </FrameLayout>
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="7dp"
-            android:text="Open Notes" android:textColor="@color/w_label" android:textSize="13sp" android:fontFamily="sans-serif-medium" />
-    </LinearLayout>
-</LinearLayout>
+</FrameLayout>
