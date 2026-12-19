@@ -75,10 +75,18 @@ struct RemindersView: View {
                             ForEach(g.1) { r in row(r) }
                         }
                     } else {
-                        if !shown.isEmpty {
-                            HStack { Spacer(); Button("Clear completed") { confirmClear = true }.buttonStyle(.plain).foregroundStyle(Color(hex: 0xE5534B)).font(.system(size: 13, weight: .medium)) }
-                        }
                         ForEach(shown.sorted { max($0.anchor, $0.doneThrough) > max($1.anchor, $1.doneThrough) }) { r in row(r) }
+                        if !shown.isEmpty {
+                            Button(action: { confirmClear = true }) {
+                                HStack(spacing: 6) {
+                                    Glyph(g: .trash, size: 15, color: Color(hex: 0xE5534B))
+                                    Text("Clear completed").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(hex: 0xE5534B))
+                                }
+                                .padding(.horizontal, 12).frame(height: 30).contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressStyle())
+                            .frame(maxWidth: .infinity).padding(.top, 8)
+                        }
                     }
                 }
                 .padding(.bottom, 30).padding(.trailing, 30)
