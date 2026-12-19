@@ -565,7 +565,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     Column(
                         Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(if (on) NotesBlue.copy(alpha = 0.16f) else pal.btnSoft)
                             .border(1.5.dp, if (on) NotesBlue else Color.Transparent, RoundedCornerShape(16.dp))
-                            .clickable { SortState.setView(v) }.padding(vertical = 12.dp),
+                            .clickable { SortState.chooseView(v) }.padding(vertical = 12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Glyph(g, if (on) NotesBlue else pal.text, 24.dp, false)

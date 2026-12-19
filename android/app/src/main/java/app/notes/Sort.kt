@@ -46,7 +46,7 @@ object SortState {
         prefs?.edit()?.putString("mode", m.name)?.apply()
     }
 
-    fun setView(v: ViewMode) {
+    fun chooseView(v: ViewMode) {
         view = v
         prefs?.edit()?.putString("view", v.name)?.apply()
     }
