@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 // folds into a 72 pt icon rail when a note is open, a 272 pt note list, the paper, and a 248 pt inspector.
 
 enum NavSection: Hashable {
-    case all, favorites, quick, locked, attachments, trash
+    case all, favorites, quick, locked, attachments, trash, reminders
     case notebook(String)
 }
 
@@ -14,6 +14,7 @@ func visibleNotes(_ store: Store, _ section: NavSection, colorFilter: Int, query
         let inSection: Bool
         switch section {
         case .trash: inSection = n.trashedAt != nil
+        case .reminders: inSection = false
         // All notes lists the folders, then only notes in no folder; a colour filter or search looks inside folders too.
         case .all: inSection = n.trashedAt == nil && (n.notebookId == nil || colorFilter != 0 || !query.isEmpty)
         case .favorites: inSection = n.trashedAt == nil && n.favorite
@@ -61,6 +62,7 @@ private func sectionTitle(_ s: NavSection, _ store: Store) -> String {
     case .locked: return "Locked notes"
     case .attachments: return "Attachments"
     case .trash: return "Trash"
+    case .reminders: return "Reminders"
     case .notebook(let id): return store.notebooks.first { $0.id == id }?.name ?? "Folder"
     }
 }
@@ -82,6 +84,7 @@ struct ContentView: View {
     @Local private var showNewNotebook = false
     @Local private var showSettings = false
     @ObservedObject private var theme = ThemeStore.shared
+    @ObservedObject private var remindersNav = RemindersNav.shared
 
     /// Opens a note, asking for Touch ID or the Mac password first when it is locked.
     private func openNote(_ id: String) {
@@ -103,13 +106,20 @@ struct ContentView: View {
             } else {
                 Sidebar(store: store, section: $section, openId: $openId,
                         showSync: $showSync, showNewNotebook: $showNewNotebook, showSettings: $showSettings)
-                Library(store: store, section: section, open: { openNote($0) }, pickNotebook: { section = .notebook($0) })
+                if section == .reminders {
+                    RemindersView()
+                } else {
+                    Library(store: store, section: section, open: { openNote($0) }, pickNotebook: { section = .notebook($0) })
+                }
             }
         }
         .background(AppBackground())
         .ignoresSafeArea()
         .preferredColorScheme(theme.scheme)
         .frame(minWidth: 960, minHeight: 600)
+        .onChange(of: remindersNav.open) { open in
+            if open { openId = nil; section = .reminders; remindersNav.open = false }
+        }
         .sheet(isPresented: $showSync) { SyncSheet { showSync = false } }
         .sheet(isPresented: $showSettings) { SettingsSheet { showSettings = false } }
         .sheet(isPresented: $showNewNotebook) {
@@ -165,6 +175,7 @@ struct Sidebar: View {
     @Local private var deleteAsk: Notebook? = nil
     @Binding var showSettings: Bool
     @ObservedObject private var sync = SyncEngine.shared
+    @ObservedObject private var reminders = ReminderStore.shared
 
     private var live: [Note] { store.notes.filter { $0.trashedAt == nil } }
 
@@ -228,6 +239,7 @@ struct Sidebar: View {
                 NavRow(g: .note, title: "All notes", count: live.count, selected: section == .all) { section = .all }
                 NavRow(g: .star, title: "Favorites", count: live.filter { $0.favorite }.count, selected: section == .favorites) { section = .favorites }
                 NavRow(g: .bolt, title: "Quick notes", count: live.filter { $0.quick }.count, selected: section == .quick) { section = .quick }
+                NavRow(g: .bell, title: "Reminders", count: reminders.live.filter { !$0.completed() }.count, selected: section == .reminders) { section = .reminders }
                 NavRow(g: .lock, title: "Locked notes", selected: section == .locked) { section = .locked }
                 NavRow(g: .clip, title: "Attachments", selected: section == .attachments) { section = .attachments }
                 NavRow(g: .trash, title: "Trash", count: store.notes.filter { $0.trashedAt != nil }.count, selected: section == .trash) { section = .trash }
@@ -558,6 +570,7 @@ struct Library: View {
     @AppStorage("sortMode") private var sortRaw = 0
     @AppStorage("noteView") private var viewRaw = 1
     @Local private var query = ""
+    @FocusState private var searchFocused: Bool
     @Local private var selecting = false
     @Local private var selected: Set<String> = []
     @Local private var confirmForever = false
@@ -672,11 +685,21 @@ struct Library: View {
                 }
                 Spacer()
                 HStack(spacing: 8) {
-                    Glyph(g: .search, size: 18, color: Mac.muted)
-                    TextField("Search notes", text: $query).textFieldStyle(.plain).font(.system(size: 14))
+                    Glyph(g: .search, size: 18, color: searchFocused ? Palette.blue : Mac.muted)
+                    TextField("Search notes, files and reminders", text: $query).textFieldStyle(.plain).font(.system(size: 14))
+                        .focused($searchFocused)
+                        .onExitCommand { query = ""; searchFocused = false }
+                    if !query.isEmpty {
+                        Button(action: { query = "" }) { Glyph(g: .close, size: 14, color: Mac.muted) }
+                            .buttonStyle(.plain).help("Clear search")
+                    }
                 }
-                .padding(.horizontal, 10).frame(width: 230, height: 36)
+                .padding(.horizontal, 10).frame(width: searchFocused || !query.isEmpty ? 320 : 230, height: 36)
                 .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Palette.blue.opacity(searchFocused ? 0.7 : 0), lineWidth: 1.5))
+                .animation(.easeOut(duration: 0.18), value: searchFocused)
+                .background(Button("") { searchFocused = true }.keyboardShortcut("f", modifiers: .command).opacity(0).allowsHitTesting(false))
+                .help("Search (⌘F)")
                 Button(action: { if selecting { endSelect() } else { selecting = true } }) {
                     Glyph(g: selecting ? .close : .check, size: 19, color: selecting ? Palette.blue : Palette.ink)
                         .frame(width: 36, height: 36)
@@ -692,6 +715,12 @@ struct Library: View {
             .padding(.top, 34).padding(.trailing, 30)
             ColorDots(selected: $colorFilter).padding(.top, 12).padding(.bottom, 8).padding(.trailing, 30)
 
+            if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                ScrollView {
+                    SearchResults(store: store, query: query, open: open, openReminders: { RemindersNav.shared.open = true })
+                        .padding(.top, 6).padding(.bottom, 30).padding(.trailing, 30)
+                }
+            } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 26) {
                     if section == .all && query.isEmpty && colorFilter == 0 && !store.notebooks.isEmpty {
@@ -732,6 +761,7 @@ struct Library: View {
                     }
                 }
                 .padding(.bottom, 30).padding(.trailing, 30)
+            }
             }
         }
         .padding(.leading, 30)

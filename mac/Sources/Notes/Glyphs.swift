@@ -32,6 +32,7 @@ enum G: String {
     case sort
     case folder
     case gridLarge, gridSmall, listThumb, listCard
+    case bell, pin, cycle, cal, sparkle, tick, chevL, chevR
 
     var d: String {
         switch self {
@@ -57,6 +58,14 @@ enum G: String {
         case .up: return "M 12 16 L 12 4.5 M 7.5 9 L 12 4.5 L 16.5 9 M 5 20 L 19 20"
         case .down: return "M 12 4 L 12 15 M 7.5 11 L 12 15.5 L 16.5 11 M 5 20 L 19 20"
         case .plus: return "M 12 5 L 12 19 M 5 12 L 19 12"
+        case .bell: return "M 6 17 L 6 11 C 6 7.7 8.7 5 12 5 C 15.3 5 18 7.7 18 11 L 18 17 L 19.5 18.5 L 4.5 18.5 Z M 10 20.5 C 10 21.6 10.9 22 12 22 C 13.1 22 14 21.6 14 20.5"
+        case .pin: return "M 9 4 L 15 4 L 14 10 L 17 13 L 7 13 L 10 10 Z M 12 13 L 12 20"
+        case .cycle: return "M 4 12 C 4 8 7.5 5 12 5 C 14.2 5 16 6 17 7.5 M 17 4 L 17 8 L 13 8 M 20 12 C 20 16 16.5 19 12 19 C 9.8 19 8 18 7 16.5 M 7 20 L 7 16 L 11 16"
+        case .cal: return "M 5 6 L 19 6 L 19 20 L 5 20 Z M 5 10 L 19 10 M 8 4 L 8 8 M 16 4 L 16 8"
+        case .sparkle: return "M 12 3 L 13.8 10.2 L 21 12 L 13.8 13.8 L 12 21 L 10.2 13.8 L 3 12 L 10.2 10.2 Z"
+        case .tick: return "M 5 12.5 L 9.5 17 L 19 7.5"
+        case .chevL: return "M 15 5 L 8 12 L 15 19"
+        case .chevR: return "M 9 5 L 16 12 L 9 19"
         case .gridLarge: return "M 4 4 h 7 v 7 h -7 Z M 13 4 h 7 v 7 h -7 Z M 4 13 h 7 v 7 h -7 Z M 13 13 h 7 v 7 h -7 Z"
         case .gridSmall: return "M 4 4 h 4 v 4 h -4 Z M 10 4 h 4 v 4 h -4 Z M 16 4 h 4 v 4 h -4 Z M 4 10 h 4 v 4 h -4 Z M 10 10 h 4 v 4 h -4 Z M 16 10 h 4 v 4 h -4 Z M 4 16 h 4 v 4 h -4 Z M 10 16 h 4 v 4 h -4 Z M 16 16 h 4 v 4 h -4 Z"
         case .listThumb: return "M 4 5 h 5 v 5 h -5 Z M 12 6.5 h 8 M 12 8.5 h 5 M 4 14 h 5 v 5 h -5 Z M 12 15.5 h 8 M 12 17.5 h 5"

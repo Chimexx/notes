@@ -3,7 +3,10 @@ import AppKit
 
 @main
 struct NotesApp: App {
-    init() { QuickCapture.installHotkey() }
+    init() {
+        QuickCapture.installHotkey()
+        ReminderAlerts.setUp()
+    }
     var body: some Scene {
         WindowGroup { ContentView() }
             .windowStyle(.hiddenTitleBar)

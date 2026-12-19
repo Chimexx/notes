@@ -299,8 +299,28 @@ final class SyncEngine: ObservableObject {
         }
         // 5. notebooks
         try await syncNotebooks(api, db, folder!, byName["notebooks.json"])
+        try await syncReminders(api, folder!, byName["reminders.json"])
         try await syncAttachments(api, db, folder!, byName)
         store.reload()
+    }
+
+    /// Reminders travel as one reminders.json, as on the phone; each reminder's newer edit wins.
+    private func syncReminders(_ api: DriveClient, _ folder: String, _ file: RFile?) async throws {
+        var remote: [Reminder] = []
+        if let file {
+            let text = try await api.download(file.id)
+            if let arr = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [[String: Any]] { remote = arr.compactMap { Reminder(json: $0) } }
+        }
+        let merged = ReminderStore.shared.mergeRemote(remote)
+        var byId: [String: Int64] = [:]
+        for r in remote { byId[r.id] = r.updated }
+        let needsUpload = (file == nil && !merged.isEmpty) || merged.count != remote.count || merged.contains { byId[$0.id] != $0.updated }
+        if needsUpload {
+            let data = try JSONSerialization.data(withJSONObject: merged.map { $0.json })
+            let text = String(decoding: data, as: UTF8.self)
+            if let file { _ = try await api.update(id: file.id, name: file.name, content: text, mime: "application/json") }
+            else { _ = try await api.create(folder: folder, name: "reminders.json", content: text, mime: "application/json") }
+        }
     }
 
     /// Same layout as the phone: attachments.json lists them, att-<blob>.<ext> is the file, att-<blob>-t.jpg its thumbnail.
