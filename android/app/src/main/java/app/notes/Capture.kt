@@ -156,7 +156,7 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
             val ink = CardInk
             Column(
                 Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
-                    .clip(RoundedCornerShape(34.dp)).background(PaperColors[paper]).border(1.dp, Color(0xD9FFFFFF), RoundedCornerShape(34.dp))
+                    .clip(RoundedCornerShape(20.dp)).background(PaperColors[paper]).border(1.dp, Color(0xD9FFFFFF), RoundedCornerShape(20.dp))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
             ) {

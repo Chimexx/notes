@@ -14,7 +14,8 @@ func visibleNotes(_ store: Store, _ section: NavSection, colorFilter: Int, query
         let inSection: Bool
         switch section {
         case .trash: inSection = n.trashedAt != nil
-        case .all: inSection = n.trashedAt == nil
+        // All notes lists the folders, then only notes in no folder; a colour filter or search looks inside folders too.
+        case .all: inSection = n.trashedAt == nil && (n.notebookId == nil || colorFilter != 0 || !query.isEmpty)
         case .favorites: inSection = n.trashedAt == nil && n.favorite
         case .quick: inSection = n.trashedAt == nil && n.quick
         case .locked: inSection = n.trashedAt == nil && store.isLocked(n)

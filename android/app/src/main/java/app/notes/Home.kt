@@ -112,6 +112,8 @@ fun inSection(n: Note, section: String): Boolean = when {
     section == "locked" -> Gate.isLocked(n)
     section == "attach" -> Store.attachments.any { it.noteId == n.id }
     section.startsWith("nb:") -> n.notebookId == section.removePrefix("nb:")
+    // All notes lists the folders, then only the notes that are in no folder (quick notes included).
+    section == "all" -> n.notebookId == null
     else -> true
 }
 
@@ -207,7 +209,8 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     }
 
     val notes = Store.notes
-        .filter { inSection(it, section) && (colorFilter == 0 || it.label == colorFilter) }
+        // A colour filter on All notes looks inside folders too.
+        .filter { inSection(it, if (section == "all" && colorFilter != 0) "any" else section) && (colorFilter == 0 || it.label == colorFilter) }
         .let { SortState.mode.sort(it) }
     fun count(s: String) = Store.notes.count { inSection(it, s) }
 

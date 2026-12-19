@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/quick_root" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@drawable/widget_pill" android:gravity="center_vertical" android:orientation="horizontal"
-    android:paddingStart="20dp" android:paddingEnd="16dp">
-    <ImageView android:layout_width="26dp" android:layout_height="26dp" android:src="@drawable/ic_widget_pen" android:contentDescription="@null" />
-    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="14dp"
-        android:text="Take a quick note." android:textColor="@color/w_quick_text" android:textSize="19sp" />
-</LinearLayout>
+<!-- The pill is a fixed, slim height and sits centred in whatever cell height the launcher gives the widget. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/quick_root" android:layout_width="match_parent" android:layout_height="match_parent">
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="44dp" android:layout_gravity="center_vertical"
+        android:background="@drawable/widget_pill" android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingStart="18dp" android:paddingEnd="16dp">
+        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_widget_pen" android:contentDescription="@null" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp"
+            android:text="Take a quick note." android:textColor="@color/w_quick_text" android:textSize="17sp" />
+    </LinearLayout>
+</FrameLayout>
