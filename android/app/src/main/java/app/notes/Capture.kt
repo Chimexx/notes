@@ -349,8 +349,8 @@ class QuickReminderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this); Sync.init(this); ThemeState.init(this); Reminders.init(this)
-        // A stronger blur and a light dim, so the busy home screen behind stays out of the way.
-        blurBehind(radius = 110, dim = 0.25f)
+        // A stronger blur than quick notes, without dimming, so the home screen still shows through softly.
+        blurBehind(radius = 70)
         setContent { CaptureTheme { QuickReminderSheet { finish() } } }
     }
 }
@@ -372,7 +372,7 @@ private fun QuickReminderSheet(onDone: () -> Unit) {
     ) {
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
-                .glass(RoundedCornerShape(24.dp), pal, fill = if (pal.dark) Color(0xEB161A21) else Color(0xEBFFFFFF))
+                .glass(RoundedCornerShape(24.dp), pal, fill = if (pal.dark) Color(0xD9161A21) else Color(0xD9FFFFFF))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(20.dp),
         ) {
