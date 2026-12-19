@@ -23,8 +23,9 @@ enum class NoteSort(val label: String, val byTitle: Boolean = false, val created
     }
 }
 
-enum class ViewMode(val label: String, val columns: Int) {
-    LargeGrid("Large grid", 2), SmallGrid("Small grid", 3), List("List", 1), SimpleList("Simple list", 1)
+enum class ViewMode(val label: String, val columns: Int, val glyph: G) {
+    LargeGrid("Large grid", 2, G.GridLarge), SmallGrid("Small grid", 3, G.GridSmall),
+    List("List", 1, G.ListCard), SimpleList("Simple list", 1, G.ListThumb)
 }
 
 object SortState {
