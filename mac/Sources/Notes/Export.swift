@@ -58,13 +58,19 @@ struct Radio: View {
     }
 }
 
+let folderColorNames = ["Green", "Cyan", "Amber", "Orange", "Purple", "Blue"]
+
 /// Same pick as the phone: Java's String.hashCode, so a notebook has the same colour on both.
-func folderColor(_ nb: Notebook) -> Color {
+func folderColorIndex(_ nb: Notebook) -> Int {
     var h: Int32 = 0
     for u in nb.id.utf16 { h = h &* 31 &+ Int32(u) }
-    let colors: [UInt32] = [0x8BC34A, 0x4DD0E1, 0xFFC107, 0xFF8A65, 0xBA68C8, 0x64B5F6]
     let i = nb.color >= 0 ? nb.color : Int(h & 0x7fffffff)
-    return Color(hex: colors[i % colors.count])
+    return i % folderColorNames.count
+}
+
+func folderColor(_ nb: Notebook) -> Color {
+    let colors: [UInt32] = [0x8BC34A, 0x4DD0E1, 0xFFC107, 0xFF8A65, 0xBA68C8, 0x64B5F6]
+    return Color(hex: colors[folderColorIndex(nb)])
 }
 
 private struct FolderFront: Shape {

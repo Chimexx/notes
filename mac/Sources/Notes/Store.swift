@@ -78,6 +78,20 @@ final class Store: ObservableObject {
         deleteNotebook(from)
     }
     func deleteNotebook(_ id: String) { db.deleteNotebook(id); changed() }
+    func renameNotebook(_ id: String, _ name: String) {
+        guard var nb = notebooks.first(where: { $0.id == id }) else { return }
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        nb.name = t
+        db.saveNotebook(nb)
+        changed()
+    }
+    func setNotebookColor(_ id: String, _ color: Int) {
+        guard var nb = notebooks.first(where: { $0.id == id }) else { return }
+        nb.color = color
+        db.saveNotebook(nb)
+        changed()
+    }
     func setNotebookLocked(_ id: String, _ locked: Bool) {
         guard var nb = notebooks.first(where: { $0.id == id }) else { return }
         nb.locked = locked

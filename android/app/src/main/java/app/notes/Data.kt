@@ -389,6 +389,12 @@ object Store {
         changed()
     }
 
+    fun setNotebookColor(id: String, color: Int) {
+        val nb = notebooks.firstOrNull { it.id == id } ?: return
+        db?.saveNotebook(nb.copy(color = color))
+        changed()
+    }
+
     fun setNotebookLocked(id: String, locked: Boolean) {
         val nb = notebooks.firstOrNull { it.id == id } ?: return
         db?.saveNotebook(nb.copy(locked = locked))

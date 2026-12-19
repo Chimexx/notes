@@ -175,6 +175,11 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     var dragPos by remember { mutableStateOf(Offset.Zero) }
     val folderRects = remember { mutableStateMapOf<String, Rect>() }
     var mergeAsk by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var selectedFolders by remember { mutableStateOf(setOf<String>()) }
+    var mergePick by remember { mutableStateOf(false) }
+    var deleteFolders by remember { mutableStateOf(false) }
+    var folderMenu by remember { mutableStateOf<Notebook?>(null) }
+    var deleteOne by remember { mutableStateOf<Notebook?>(null) }
     fun folderAt(): String? = folderRects.entries.firstOrNull { it.value.contains(dragPos) }?.key
     var confirmDelete by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
@@ -190,7 +195,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             selectMode = false; selected = emptySet()
         }
     }
-    fun endSelect() { selectMode = false; selected = emptySet(); showMore = false }
+    fun endSelect() { selectMode = false; selected = emptySet(); selectedFolders = emptySet(); showMore = false }
     fun picked() = selected.mapNotNull { Store.get(it) }
     fun lockSelected() {
         val list = picked()
@@ -272,7 +277,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     val headH = maxOf(200.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.30f).dp - top)
                     androidx.compose.animation.Crossfade(selectMode, Modifier.fillMaxWidth().height(headH), animationSpec = tween(180), label = "head") { picking ->
                     if (picking) Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(if (selected.isEmpty()) "Select notes" else "${selected.size} selected", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, color = pal.text)
+                        Text(if (selected.isEmpty() && selectedFolders.isEmpty()) "Select notes" else if (selected.isEmpty()) "${selectedFolders.size} ${if (selectedFolders.size == 1) "folder" else "folders"} selected" else "${selected.size + selectedFolders.size} selected", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.SemiBold, color = pal.text)
                         val everything = notes.isNotEmpty() && selected.size == notes.size
                         Row(
                             Modifier.padding(top = 10.dp).clip(RoundedCornerShape(18.dp))
@@ -305,6 +310,8 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         Store.notebooks.forEach { nb ->
                             FolderCard(
                                 nb, count("nb:${nb.id}"), width = folderW,
+                                selectMode = selectMode, isSelected = nb.id in selectedFolders,
+                                onHold = { selectMode = true; if (nb.id !in selectedFolders) selectedFolders = selectedFolders + nb.id },
                                 highlight = (dragNote != null || (dragFolder != null && dragFolder != nb.id)) && folderAt() == nb.id,
                                 ghost = dragFolder == nb.id,
                                 onBounds = { folderRects[nb.id] = it },
@@ -320,6 +327,8 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                                     selected.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = nb.id)) } }
                                     note = "Moved to ${nb.name}"
                                     endSelect()
+                                } else if (selectMode) {
+                                    selectedFolders = if (nb.id in selectedFolders) selectedFolders - nb.id else selectedFolders + nb.id
                                 } else section = "nb:${nb.id}"
                             }
                         }
@@ -398,11 +407,16 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         .fillMaxWidth().height(56.dp).frosted(RoundedCornerShape(28.dp), pal, haze).padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (!has && selectedFolders.isNotEmpty()) {
+                        BarAction(G.Folder, "Merge", pal, selectedFolders.size > 1) { mergePick = true }
+                        BarAction(G.Trash, "Delete", pal, true, danger = true) { deleteFolders = true }
+                    } else {
                     BarAction(G.Folder, "Move", pal, has) { moving = true }
                     BarAction(G.Lock, if (allLocked) "Unlock" else "Lock", pal, has) { lockSelected() }
                     BarAction(G.Share, "Share", pal, has) { shareSelected() }
                     BarAction(G.Trash, "Delete", pal, has, danger = true) { confirmDelete = true }
                     BarAction(G.More, "More", pal, has) { showMore = true }
+                    }
                 }
             }
             AnimatedVisibility(
@@ -450,6 +464,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 onSettings = { menu = false; onSettings() },
                 onManage = { menu = false; manage = true },
                 onReminders = { menu = false; onReminders() },
+                onFolderHold = { folderMenu = it },
             )
         }
 
@@ -602,6 +617,53 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     PrimaryPill("Merge", { Store.mergeNotebook(from, to); if (section == "nb:$from") section = "all"; mergeAsk = null; note = "Merged into $b" })
                 }
             }
+        }
+        if (mergePick) GlassSheet(pal, onDismiss = { mergePick = false }) {
+            SheetTitle("Merge into", pal)
+            Text("Every note in the other selected folders moves here, and those folders are deleted.", color = pal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 10.dp))
+            Store.notebooks.filter { it.id in selectedFolders }.forEach { target ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable {
+                        val others = Store.notebooks.filter { it.id in selectedFolders && it.id != target.id }
+                        val go = {
+                            others.forEach { Store.mergeNotebook(it.id, target.id); if (section == "nb:${it.id}") section = "all" }
+                            note = "Merged into ${target.name}"; mergePick = false; endSelect()
+                        }
+                        if (others.any { it.locked } || target.locked) Gate.require("Merge locked folders") { go() } else go()
+                    }.padding(horizontal = 6.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Glyph(G.Folder, folderColor(target), 21.dp)
+                    Text(target.name, color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        if (deleteFolders) {
+            val n = selectedFolders.size
+            ConfirmSheet(pal, "Delete $n ${if (n == 1) "folder" else "folders"}?", "Their notes stay in All notes, outside any folder.", "Delete",
+                onConfirm = {
+                    val list = Store.notebooks.filter { it.id in selectedFolders }
+                    val go = {
+                        list.forEach { Store.deleteNotebook(it.id); if (section == "nb:${it.id}") section = "all" }
+                        endSelect()
+                    }
+                    if (list.any { it.locked }) Gate.require("Delete locked folders") { go() } else go()
+                },
+                onDismiss = { deleteFolders = false })
+        }
+        folderMenu?.let { nb0 ->
+            val nb = Store.notebooks.firstOrNull { it.id == nb0.id } ?: nb0
+            FolderMenuSheet(pal, nb, onClose = { folderMenu = null },
+                onRename = { folderMenu = null; menu = false; editNotebook = nb },
+                onDelete = { folderMenu = null; deleteOne = nb })
+        }
+        deleteOne?.let { nb ->
+            ConfirmSheet(pal, "Delete ${nb.name}?", "Its notes stay in All notes, outside any folder.", "Delete",
+                onConfirm = {
+                    val go = { Store.deleteNotebook(nb.id); if (section == "nb:${nb.id}") section = "all" }
+                    if (nb.locked) Gate.require("Delete ${nb.name}") { go() } else go()
+                },
+                onDismiss = { deleteOne = null })
         }
         if (showSort) GlassSheet(pal, onDismiss = { showSort = false }) {
             SheetTitle("Sort", pal)
@@ -902,14 +964,15 @@ fun NoteTile(
 
 // ---------- the side menu ----------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MenuRow(icon: G, label: String, count: Int, selected: Boolean, pal: Pal, tint: Color? = null, onClick: () -> Unit) {
+private fun MenuRow(icon: G, label: String, count: Int, selected: Boolean, pal: Pal, tint: Color? = null, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Row(
         Modifier.fillMaxWidth().height(50.dp).pressScale(source).clip(RoundedCornerShape(12.dp))
             .background(if (selected) pal.selected else Color.Transparent)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -925,6 +988,7 @@ private fun MenuRow(icon: G, label: String, count: Int, selected: Boolean, pal: 
 private fun SideMenu(
     pal: Pal, section: String, count: (String) -> Int,
     onPick: (String) -> Unit, onTrash: () -> Unit, onSettings: () -> Unit, onManage: () -> Unit, onReminders: () -> Unit,
+    onFolderHold: (Notebook) -> Unit,
 ) {
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -948,7 +1012,7 @@ private fun SideMenu(
                 MenuRow(G.Trash, "Trash", count("trash"), false, pal) { onTrash() }
                 Box(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth().height(1.dp).background(pal.divider))
                 Store.notebooks.forEach { nb ->
-                    MenuRow(G.Folder, nb.name, count("nb:${nb.id}"), section == "nb:${nb.id}", pal, folderColor(nb)) { onPick("nb:${nb.id}") }
+                    MenuRow(G.Folder, nb.name, count("nb:${nb.id}"), section == "nb:${nb.id}", pal, folderColor(nb), onLongClick = { onFolderHold(nb) }) { onPick("nb:${nb.id}") }
                 }
                 val src = remember { MutableInteractionSource() }
                 Box(
@@ -1018,6 +1082,7 @@ fun folderColor(nb: Notebook): Color =
 @Composable
 fun FolderCard(
     nb: Notebook, count: Int, width: Dp = 80.dp, highlight: Boolean = false, ghost: Boolean = false,
+    selectMode: Boolean = false, isSelected: Boolean = false, onHold: () -> Unit = {},
     onBounds: (Rect) -> Unit = {},
     onDragStart: (Offset) -> Unit = {}, onDrag: (Offset) -> Unit = {}, onDragEnd: () -> Unit = {},
     onClick: () -> Unit = {},
@@ -1031,16 +1096,24 @@ fun FolderCard(
     val startCb by rememberUpdatedState(onDragStart)
     val dragCb by rememberUpdatedState(onDrag)
     val endCb by rememberUpdatedState(onDragEnd)
+    val holdCb by rememberUpdatedState(onHold)
     Box(
         Modifier.width(width).height(width * 0.86f)
             .graphicsLayer { alpha = if (ghost) 0.35f else 1f }
             .onGloballyPositioned { origin = it.positionInRoot(); onBounds(it.boundsInRoot()) }
             .pointerInput(Unit) {
+                // Holding marks the folder. Only if the finger then travels does it become a drag, to merge.
+                var travel = 0f
+                var dragging = false
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { o -> startCb(origin + o) },
-                    onDrag = { c, _ -> c.consume(); dragCb(origin + c.position) },
-                    onDragEnd = { endCb() },
-                    onDragCancel = { endCb() },
+                    onDragStart = { travel = 0f; dragging = false; holdCb() },
+                    onDrag = { c, d ->
+                        c.consume()
+                        if (!dragging) { travel += d.getDistance(); if (travel > 28.dp.toPx()) { dragging = true; startCb(origin + c.position) } }
+                        else dragCb(origin + c.position)
+                    },
+                    onDragEnd = { if (dragging) endCb(); dragging = false },
+                    onDragCancel = { if (dragging) endCb(); dragging = false },
                 )
             }
             .clickable(interactionSource = src, indication = null, onClick = onClick),
@@ -1063,7 +1136,9 @@ fun FolderCard(
                 drawPath(front, Color(0x22FFFFFF), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
             }
             if (highlight) drawRoundRect(Color.White, size = Size(w, h), cornerRadius = CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            if (isSelected) drawRoundRect(NotesBlue, size = Size(w, h), cornerRadius = CornerRadius(r), style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()))
         }
+        if (selectMode) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { Radio(isSelected, 18.dp) }
         // Sits in the middle of the blue front panel, which covers the lower 58%.
         Column(
             Modifier.align(Alignment.BottomStart).fillMaxWidth().fillMaxHeight(0.58f).padding(horizontal = 8.dp),
@@ -1073,5 +1148,32 @@ fun FolderCard(
             Text(nb.name, color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (nb.locked) Box(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 6.dp)) { Glyph(G.Lock, Color(0xE6FFFFFF), 12.dp, false) }
+    }
+}
+
+
+/** Long press on a folder in the side menu: colour, rename, delete. */
+@Composable
+private fun FolderMenuSheet(pal: Pal, nb: Notebook, onClose: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+    val cur = (if (nb.color >= 0) nb.color else (nb.id.hashCode() and 0x7fffffff)) % FolderColors.size
+    GlassSheet(pal, onClose) {
+        SheetTitle(nb.name, pal)
+        Text("Colour", color = pal.muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            FolderColors.forEachIndexed { i, c ->
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(c)
+                        .border(if (i == cur) 3.dp else 0.dp, if (i == cur) pal.text else Color.Transparent, CircleShape)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { Store.setNotebookColor(nb.id, i) },
+                    contentAlignment = Alignment.Center,
+                ) { if (i == cur) Glyph(G.Tick, Color.White, 18.dp, false) }
+            }
+        }
+        listOf(Triple("Rename", pal.text, onRename), Triple("Delete", pal.danger, onDelete)).forEach { (label, color, act) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = act).padding(horizontal = 4.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) { Text(label, color = color, fontSize = 17.sp, fontWeight = FontWeight.Medium) }
+        }
     }
 }

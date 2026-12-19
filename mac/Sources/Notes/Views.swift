@@ -173,6 +173,7 @@ struct Sidebar: View {
     @Binding var showSync: Bool
     @Binding var showNewNotebook: Bool
     @Local private var deleteAsk: Notebook? = nil
+    @Local private var renaming: Notebook? = nil
     @Binding var showSettings: Bool
     @ObservedObject private var sync = SyncEngine.shared
     @ObservedObject private var reminders = ReminderStore.shared
@@ -262,10 +263,27 @@ struct Sidebar: View {
                                 } else if Gate.available() {
                                     Button("Lock folder") { store.setNotebookLocked(nb.id, true) }
                                 }
+                                Divider()
+                                Button("Rename\u{2026}") { renaming = nb }
+                                Menu("Change colour") {
+                                    ForEach(0..<folderColorNames.count, id: \.self) { i in
+                                        Button(action: { store.setNotebookColor(nb.id, i) }) {
+                                            if folderColorIndex(nb) == i { Label(folderColorNames[i], systemImage: "checkmark") }
+                                            else { Text(folderColorNames[i]) }
+                                        }
+                                    }
+                                }
+                                Divider()
                                 Button("Delete folder\u{2026}", role: .destructive) { deleteAsk = nb }
                             }
                     }
                     NavRow(g: .plus, title: "New folder", selected: false) { showNewNotebook = true }
+                }
+            }
+            .sheet(item: $renaming) { nb in
+                NewNotebookSheet(title: "Rename folder", initial: nb.name, button: "Save") { name in
+                    if let name = name { store.renameNotebook(nb.id, name) }
+                    renaming = nil
                 }
             }
             .alert("Delete \(deleteAsk?.name ?? "")?", isPresented: Binding(get: { deleteAsk != nil }, set: { if !$0 { deleteAsk = nil } })) {
@@ -594,6 +612,12 @@ struct Library: View {
         }
     }
 
+    /// Right-click on a folder: start selecting with it marked, or flip it while already selecting.
+    private func markFolder(_ id: String) {
+        selecting = true
+        if selectedFolders.contains(id) { selectedFolders.remove(id) } else { selectedFolders.insert(id) }
+    }
+
     /// Runs an action on the selected folders, asking for Touch ID or the password first if any of them is locked.
     private func withFolders(_ reason: String, _ run: @escaping ([Notebook]) -> Void) {
         let list = store.notebooks.filter { selectedFolders.contains($0.id) }
@@ -728,6 +752,12 @@ struct Library: View {
                             ForEach(store.notebooks) { nb in
                                 FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) },
                                            selecting: selecting, isSelected: selectedFolders.contains(nb.id)) { tapFolder(nb.id) }
+                                    .contextMenu {
+                                        Button(selectedFolders.contains(nb.id) ? "Deselect" : "Select") { markFolder(nb.id) }
+                                        if selecting {
+                                            Button("Select all folders") { selectedFolders = Set(store.notebooks.map { $0.id }); selecting = true }
+                                        }
+                                    }
                             }
                         }
                         .padding(.vertical, 6).padding(.horizontal, 2)
@@ -1059,12 +1089,15 @@ private struct SortButton: View {
 // MARK: - New notebook
 
 struct NewNotebookSheet: View {
+    var title = "New folder"
+    var initial = ""
+    var button = "Create"
     let done: (String?) -> Void
     @Local private var name = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("New folder").font(.system(size: 18, weight: .semibold))
+            Text(title).font(.system(size: 18, weight: .semibold))
             TextField("Folder name", text: $name)
                 .textFieldStyle(.plain).font(.system(size: 15))
                 .padding(.horizontal, 12).frame(height: 40)
@@ -1079,7 +1112,7 @@ struct NewNotebookSheet: View {
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Mac.selected))
                 }.buttonStyle(PressStyle())
                 Button(action: create) {
-                    Text("Create").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
+                    Text(button).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
                         .padding(.horizontal, 16).frame(height: 36)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.blue))
                 }.buttonStyle(PressStyle())
@@ -1088,6 +1121,7 @@ struct NewNotebookSheet: View {
         .foregroundStyle(Palette.ink)
         .padding(22).frame(width: 360)
         .background(Mac.screen)
+        .onAppear { name = initial }
     }
 
     private func create() {
