@@ -1,0 +1,17 @@
+name: Mac build
+on:
+  push:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        working-directory: mac
+        run: swift build -c release 2>&1 | tee build.log
+      - name: Errors
+        if: always()
+        working-directory: mac
+        run: grep -E "error:" build.log | sort -u | head -80 || true
