@@ -4,6 +4,10 @@ import AppKit
 @main
 struct NotesApp: App {
     init() {
+        if let i = CommandLine.arguments.firstIndex(of: "--render-editor"), i + 1 < CommandLine.arguments.count {
+            EditorSnapshot.render(to: CommandLine.arguments[i + 1])
+            exit(0)
+        }
         QuickCapture.installHotkey()
         ReminderAlerts.setUp()
     }

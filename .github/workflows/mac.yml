@@ -3,6 +3,8 @@ on:
   push:
     paths: ["mac/**", ".github/workflows/mac.yml"]
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-26
@@ -19,3 +21,15 @@ jobs:
         if: always()
         working-directory: mac
         run: grep -E "error:" build.log | sort -u | head -80 || true
+      - name: Editor screenshots
+        working-directory: mac
+        run: |
+          mkdir -p /tmp/shots
+          "$(swift build -c release --show-bin-path)/Notes" --render-editor /tmp/shots/mac-editor
+          ls -la /tmp/shots
+      - name: Publish screenshots to the shots-mac branch
+        run: |
+          cd /tmp/shots
+          git init -q && git checkout -q -b shots-mac
+          git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm "Mac editor screenshots ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" shots-mac

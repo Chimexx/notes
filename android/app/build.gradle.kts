@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+// Screenshot tests of the editor run only when asked for (gradle -Pshots).
+if (providers.gradleProperty("shots").isPresent) apply(plugin = "app.cash.paparazzi")
 
 android {
     namespace = "app.notes"

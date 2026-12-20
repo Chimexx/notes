@@ -171,8 +171,9 @@ fun FormatBar(
     panelStyle: Modifier,
     onImage: (() -> Unit)? = null,
     onPanel: (Boolean) -> Unit = {},
+    startOpen: Boolean = false,
 ) {
-    var panel by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(startOpen) }
     val e = value.ed()
     val lines = remember(value.text) { parseMd(value.text) }
     val here = remember(value.text, value.selection) { lineAt(lines, e.lo) }
