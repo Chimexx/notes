@@ -1354,12 +1354,12 @@ struct EditorView: View {
                     .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(FoldShape(cut: (n?.label ?? 0) > 0 ? 44 : 0, radius: 0).fill(paper))
+            .background(FoldShape(cut: 44, radius: 0).fill(paper))
             .overlay(alignment: .topTrailing) {
-                if let l = n?.label, l > 0 {
-                    FlapShape(size: 44).fill(Palette.labels[l - 1])
-                        .frame(width: 44, height: 44)
-                }
+                // Every note has its folded corner; a label colours it.
+                let l = n?.label ?? 0
+                FlapShape(size: 44).fill(l > 0 ? Palette.labels[l - 1] : Palette.paperInk.opacity(0.14))
+                    .frame(width: 44, height: 44)
             }
 
             inspector(n)

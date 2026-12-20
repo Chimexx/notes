@@ -379,11 +379,13 @@ func toggleCodeBlock(_ e: Ed) -> Ed {
     }
     let picked = linesIn(lines, e)
     let first = picked[0], last = picked[picked.count - 1]
+    // A block at the very end gets a line after it, so writing can carry on below the card.
+    let tail = last.end == e.text.n ? "\n" : ""
     if picked.count == 1 && first.start == first.end {
-        let out = e.text.sub(0, first.start) + "```\n\n```" + e.text.sub(first.end, e.text.n)
+        let out = e.text.sub(0, first.start) + "```\n\n```" + tail + e.text.sub(first.end, e.text.n)
         return Ed(out, first.start + 4)
     }
-    return apply(e, [Change(start: first.start, end: first.start, text: "```\n"), Change(start: last.end, end: last.end, text: "\n```", sticky: true)])
+    return apply(e, [Change(start: first.start, end: first.start, text: "```\n"), Change(start: last.end, end: last.end, text: "\n```" + tail, sticky: true)])
 }
 
 /// The code button: inline code for a word or a one-line selection, a block for empty lines and longer picks.
@@ -441,6 +443,14 @@ func mdInput(_ old: Ed, _ new: Ed) -> Ed {
         let typed = nt.sub(p, p + 1)
         if ot.sub(0, p) + typed + ot.sub(p, ot.n) == nt {
             if typed == "\n" { return enter(old, p) ?? new }
+            // Text typed on a fence line goes onto its own line, outside the card.
+            let f = lineAt(parseMd(ot), p)
+            if f.kind == .fence && !f.opens && p == f.end {
+                return Ed(ot.sub(0, p) + "\n" + typed + ot.sub(p, ot.n), p + 1 + typed.n)
+            }
+            if f.kind == .fence && f.opens && p == f.start {
+                return Ed(ot.sub(0, p) + typed + "\n" + ot.sub(p, ot.n), p + typed.n)
+            }
             if typed == " " {
                 let ls = (nt as NSString).range(of: "\n", options: .backwards, range: NSRange(location: 0, length: p)).location
                 let lineStart = ls == NSNotFound ? 0 : ls + 1
@@ -477,6 +487,15 @@ private func enter(_ old: Ed, _ p: Int) -> Ed? {
     if l.kind == .h1 || l.kind == .h2 || l.kind == .h3 {
         if p <= l.markerEnd && !content.isEmpty { return Ed(t.sub(0, l.start) + "\n" + t.sub(l.start, t.n), p + 1) }
         return nil
+    }
+    if l.kind == .code && content.trimmingCharacters(in: .whitespaces).isEmpty && p == l.end {
+        // Enter on an empty last line leaves the block: the line goes and the caret moves below the card.
+        guard let i = lines.firstIndex(where: { $0.start == l.start }), i + 1 < lines.count,
+              lines[i + 1].kind == .fence, !lines[i + 1].opens else { return nil }
+        let next = lines[i + 1]
+        let cut = t.sub(0, l.start) + t.sub(l.end + 1, t.n)
+        let fenceEnd = next.end - (l.end + 1 - l.start)
+        return fenceEnd >= cut.n ? Ed(cut + "\n", cut.n + 1) : Ed(cut, fenceEnd + 1)
     }
     if l.kind == .code {
         let line = t.sub(l.start, l.end)

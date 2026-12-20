@@ -320,11 +320,13 @@ fun toggleCodeBlock(e: Ed): Ed {
     val picked = linesIn(lines, e)
     val first = picked.first()
     val last = picked.last()
+    // A block at the very end gets a line after it, so writing can carry on below the card.
+    val tail = if (last.end == e.text.length) "\n" else ""
     if (picked.size == 1 && first.start == first.end) {
-        val out = e.text.substring(0, first.start) + "```\n\n```" + e.text.substring(first.end)
+        val out = e.text.substring(0, first.start) + "```\n\n```" + tail + e.text.substring(first.end)
         return Ed(out, first.start + 4)
     }
-    return apply(e, listOf(Change(first.start, first.start, "```\n"), Change(last.end, last.end, "\n```", sticky = true)))
+    return apply(e, listOf(Change(first.start, first.start, "```\n"), Change(last.end, last.end, "\n```$tail", sticky = true)))
 }
 
 /** The main bar's code button: inline code for a word or a one-line selection, a block for empty lines and longer picks. */
@@ -389,6 +391,16 @@ fun mdInput(old: Ed, new: Ed): Ed {
         val p = new.a - 1
         if (ot.substring(0, p) + new.text[p] + ot.substring(p) == new.text) {
             if (new.text[p] == '\n') return enter(old, p) ?: new
+            // Text typed on a fence line goes onto its own line, outside the card.
+            val f = lineAt(parseMd(ot), p)
+            if (f.kind == Block.Fence && !f.opens && p == f.end) {
+                val out = ot.substring(0, p) + "\n" + new.text[p] + ot.substring(p)
+                return Ed(out, p + 2)
+            }
+            if (f.kind == Block.Fence && f.opens && p == f.start) {
+                val out = ot.substring(0, p) + new.text[p] + "\n" + ot.substring(p)
+                return Ed(out, p + 1)
+            }
             if (new.text[p] == ' ') {
                 val ls = new.text.lastIndexOf('\n', p - 1) + 1
                 val head = new.text.substring(ls, p + 1)
@@ -434,6 +446,15 @@ private fun enter(old: Ed, p: Int): Ed? {
                 return Ed(out, p + 1)
             }
             return null
+        }
+        l.kind == Block.Code && content.isBlank() && p == l.end -> {
+            // Enter on an empty last line leaves the block: the line goes and the caret moves below the card.
+            val i = lines.indexOf(l)
+            val next = lines.getOrNull(i + 1)
+            if (next == null || next.kind != Block.Fence || next.opens) return null
+            val cut = t.substring(0, l.start) + t.substring(l.end + 1)
+            val fenceEnd = next.end - (l.end + 1 - l.start)
+            return if (fenceEnd >= cut.length) Ed(cut + "\n", cut.length + 1) else Ed(cut, fenceEnd + 1)
         }
         l.kind == Block.Code -> {
             val ws = t.substring(l.start, l.end).takeWhile { it == ' ' || it == '\t' }

@@ -926,7 +926,7 @@ fun NoteTile(
     val density = LocalDensity.current
     val foldPx = with(density) { 17.dp.toPx() }
     val dens = density.density
-    val hasFold = n.label > 0
+    val hasFold = true   // every note has its folded corner; labelled notes colour it
     val locked = Gate.isLocked(n)
 
     // Entrance: rise 8 dp, scale up from 97%, fade in from 50%, staggered by position.
@@ -938,7 +938,7 @@ fun NoteTile(
     val dim by animateFloatAsState(if (dragging) 0.35f else 1f, tween(200), label = "dim")
 
     val paper = if (locked) pal.lockedPaper else PaperColors[n.paper % PaperColors.size]
-    val foldColor = if (hasFold) LabelColors[n.label - 1] else Color.Transparent
+    val foldColor = if (n.label > 0) LabelColors[n.label - 1] else Color(0x21000000)
     val dateText = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(n.updatedAt))
     val slop = with(density) { 10.dp.toPx() }
 
