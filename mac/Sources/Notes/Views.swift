@@ -437,6 +437,8 @@ struct NoteTile: View {
     var locked = false
     var onLong: () -> Void = {}
     var dragText = ""
+    /// Paper colours of the notes that travel with this one when dragged (this note first).
+    var dragPapers: [Int] = []
     let action: () -> Void
     @Local private var hover = false
     @Local private var shown = false
@@ -517,7 +519,8 @@ struct NoteTile: View {
         .onTapGesture { if justHeld { justHeld = false } else { action() } }
         .onHover { hover = $0 }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in justHeld = true; onLong() })
-        .onDrag { NSItemProvider(object: (dragText.isEmpty ? "note:\(note.id)" : dragText) as NSString) }
+        .onDrag({ NSItemProvider(object: (dragText.isEmpty ? "note:\(note.id)" : dragText) as NSString) },
+                preview: { DragStack(papers: dragPapers.isEmpty ? [note.paper] : dragPapers) })
         .animation(.easeOut(duration: 0.22), value: hover)
         .opacity(shown ? 1 : 0.5)
         .scaleEffect(shown ? 1 : 0.97)
@@ -641,10 +644,12 @@ struct Library: View {
     /// A note dropped on a folder is filed there. A folder dropped on a folder asks to merge. A folder never goes into a note.
     private func dropOnFolder(_ text: String, _ target: String) {
         if text.hasPrefix("note:") {
-            for id in text.dropFirst(5).split(separator: ",") {
-                if var n = store.note(String(id)) { n.notebookId = target; store.update(n) }
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                for id in text.dropFirst(5).split(separator: ",") {
+                    if var n = store.note(String(id)) { n.notebookId = target; store.update(n) }
+                }
+                endSelect()
             }
-            endSelect()
         } else if text.hasPrefix("folder:") {
             let from = String(text.dropFirst(7))
             if from != target { mergeFrom = from; mergeTo = target }
@@ -672,7 +677,10 @@ struct Library: View {
                 NoteTile(note: n, height: h, style: view, delay: Double(min(i, 24)) * 0.025,
                          selecting: selecting, isSelected: selected.contains(n.id), locked: store.isLocked(n),
                          onLong: { selecting = true; selected.insert(n.id) },
-                         dragText: "note:" + (selected.contains(n.id) ? selected.sorted().joined(separator: ",") : n.id)) {
+                         dragText: "note:" + (selected.contains(n.id) ? selected.sorted().joined(separator: ",") : n.id),
+                         dragPapers: selected.contains(n.id)
+                            ? [n.paper] + selected.filter { $0 != n.id }.sorted().compactMap { store.note($0)?.paper }
+                            : [n.paper]) {
                     if selecting {
                         if selected.contains(n.id) { selected.remove(n.id) } else { selected.insert(n.id) }
                     } else {
@@ -753,6 +761,12 @@ struct Library: View {
                                 FolderCard(nb: nb, count: store.notes.filter { $0.trashedAt == nil && $0.notebookId == nb.id }.count, onDropText: { dropOnFolder($0, nb.id) },
                                            selecting: selecting, isSelected: selectedFolders.contains(nb.id)) { tapFolder(nb.id) }
                                     .contextMenu {
+                                        if !selected.isEmpty {
+                                            Button("Move \(selected.count) \(selected.count == 1 ? "note" : "notes") to \(nb.name)") {
+                                                withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { move(to: nb.id) }
+                                            }
+                                            Divider()
+                                        }
                                         Button(selectedFolders.contains(nb.id) ? "Deselect" : "Select") { markFolder(nb.id) }
                                         if selecting {
                                             Button("Select all folders") { selectedFolders = Set(store.notebooks.map { $0.id }); selecting = true }
@@ -1756,5 +1770,34 @@ private struct ToolSegment: View {
         Button(action: action) { ToolFace(g: g, tint: tint) }
             .buttonStyle(PressStyle())
             .help(help)
+    }
+}
+
+
+/// What follows the pointer while notes are dragged: up to three fanned sheets in their paper colours,
+/// with a count badge when more than one note travels.
+struct DragStack: View {
+    let papers: [Int]
+    var body: some View {
+        let shown = Array(papers.prefix(3))
+        ZStack {
+            ForEach(Array(shown.enumerated().reversed()), id: \.offset) { i, p in
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Palette.paper[p % Palette.paper.count])
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.black.opacity(0.08), lineWidth: 1))
+                    .frame(width: 70, height: 88)
+                    .rotationEffect(.degrees(Double(i) * 5 - (shown.count > 1 ? 2 : 0)))
+                    .offset(x: CGFloat(i) * 4, y: CGFloat(i) * -3)
+                    .shadow(color: Color.black.opacity(0.18), radius: 6, y: 3)
+            }
+            if papers.count > 1 {
+                Text("\(papers.count)")
+                    .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 22)
+                    .background(Capsule().fill(Palette.blue))
+                    .offset(x: 38, y: -46)
+            }
+        }
+        .frame(width: 110, height: 120)
     }
 }

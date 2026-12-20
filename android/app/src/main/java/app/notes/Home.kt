@@ -31,6 +31,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.lerp
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -181,11 +187,40 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     var folderMenu by remember { mutableStateOf<Notebook?>(null) }
     var deleteOne by remember { mutableStateOf<Notebook?>(null) }
     fun folderAt(): String? = folderRects.entries.firstOrNull { it.value.contains(dragPos) }?.key
+    // Drag effects. dragPos is only read while drawing (ghost offset) and through hoverFolder,
+    // so moving the finger never recomposes the list: the ghost glides without frame drops.
+    val hoverFolder by remember { derivedStateOf { if (dragNote != null || dragFolder != null) folderAt() else null } }
+    var dragIds by remember { mutableStateOf(setOf<String>()) }
+    var dragStart by remember { mutableStateOf(Offset.Zero) }
+    var flying by remember { mutableStateOf(false) }
+    var flyHit by remember { mutableStateOf(false) }
+    var flyFrom by remember { mutableStateOf(Offset.Zero) }
+    var flyTo by remember { mutableStateOf(Offset.Zero) }
+    val lift = remember { Animatable(0f) }
+    val fly = remember { Animatable(0f) }
+    var moveAsk by remember { mutableStateOf<Notebook?>(null) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var confirmDelete by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     val ctx = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun beginDrag(p: Offset) {
+        dragPos = p; dragStart = p
+        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        scope.launch { fly.snapTo(0f); lift.snapTo(0f); lift.animateTo(1f, spring(dampingRatio = 0.7f, stiffness = 500f)) }
+    }
+    /** Lets go of the ghost: it sinks into [target] and then [apply] runs, or it drifts back and fades on a miss. */
+    fun endDrag(target: String?, apply: () -> Unit) {
+        val to = target?.let { folderRects[it]?.center }
+        flyFrom = dragPos; flyTo = to ?: dragStart; flyHit = to != null; flying = true
+        scope.launch {
+            fly.animateTo(1f, tween(if (to != null) 280 else 240, easing = FastOutSlowInEasing))
+            if (to != null) apply()
+            dragNote = null; dragFolder = null; dragIds = emptySet(); flying = false
+            fly.snapTo(0f); lift.snapTo(0f)
+        }
+    }
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { tree ->
@@ -311,23 +346,28 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                             FolderCard(
                                 nb, count("nb:${nb.id}"), width = folderW,
                                 selectMode = selectMode, isSelected = nb.id in selectedFolders,
-                                onHold = { selectMode = true; if (nb.id !in selectedFolders) selectedFolders = selectedFolders + nb.id },
-                                highlight = (dragNote != null || (dragFolder != null && dragFolder != nb.id)) && folderAt() == nb.id,
+                                onHold = {
+                                    // With notes picked, holding a folder offers to move them there; otherwise it marks the folder.
+                                    if (selected.isNotEmpty()) {
+                                        haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                        moveAsk = nb
+                                    } else { selectMode = true; if (nb.id !in selectedFolders) selectedFolders = selectedFolders + nb.id }
+                                },
+                                highlight = hoverFolder == nb.id && (dragNote != null || (dragFolder != null && dragFolder != nb.id)),
                                 ghost = dragFolder == nb.id,
                                 onBounds = { folderRects[nb.id] = it },
-                                onDragStart = { p -> dragFolder = nb.id; dragPos = p },
-                                onDrag = { p -> dragPos = p },
+                                onDragStart = { p ->
+                                    if (selected.isEmpty() && moveAsk == null && dragNote == null && !flying) { dragFolder = nb.id; beginDrag(p) }
+                                },
+                                onDrag = { p -> if (dragFolder == nb.id && !flying) dragPos = p },
                                 onDragEnd = {
-                                    val t = folderAt()
-                                    if (t != null && t != nb.id) mergeAsk = nb.id to t
-                                    dragFolder = null
+                                    if (dragFolder == nb.id && !flying) {
+                                        val t = folderAt()?.takeIf { it != nb.id }
+                                        endDrag(t) { mergeAsk = nb.id to t!! }
+                                    }
                                 },
                             ) {
-                                if (selectMode && selected.isNotEmpty()) {
-                                    selected.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = nb.id)) } }
-                                    note = "Moved to ${nb.name}"
-                                    endSelect()
-                                } else if (selectMode) {
+                                if (selectMode) {
                                     selectedFolders = if (nb.id in selectedFolders) selectedFolders - nb.id else selectedFolders + nb.id
                                 } else section = "nb:${nb.id}"
                             }
@@ -360,19 +400,25 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                                     NoteTile(
                                         n, pal, stamp, (e.firstIndex + i) * 25L, view = view,
                                         selectMode = selectMode, isSelected = n.id in selected,
-                                        dragging = dragNote == n.id,
+                                        dragging = n.id in dragIds,
                                         onHold = { selectMode = true; if (n.id !in selected) selected = selected + n.id },
-                                        onDragStart = { p -> dragNote = n.id; dragPos = p },
-                                        onDrag = { p -> dragPos = p },
-                                        onDragEnd = {
-                                            val t = folderAt()
-                                            if (t != null) {
-                                                val ids = selected + n.id
-                                                ids.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = t)) } }
-                                                note = "Moved to ${Store.notebooks.firstOrNull { it.id == t }?.name ?: "folder"}"
-                                                endSelect()
+                                        onDragStart = { p ->
+                                            if (dragNote == null && dragFolder == null && !flying) {
+                                                // Every picked note travels together, led by the one under the finger.
+                                                dragIds = selected + n.id; dragNote = n.id; beginDrag(p)
                                             }
-                                            dragNote = null
+                                        },
+                                        onDrag = { p -> if (dragNote == n.id && !flying) dragPos = p },
+                                        onDragEnd = {
+                                            if (dragNote == n.id && !flying) {
+                                                val t = folderAt()
+                                                val ids = dragIds
+                                                endDrag(t) {
+                                                    ids.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = t)) } }
+                                                    note = "Moved to ${Store.notebooks.firstOrNull { it.id == t }?.name ?: "folder"}"
+                                                    endSelect()
+                                                }
+                                            }
                                         },
                                     ) { if (selectMode) toggle(n.id) else onOpen(n.id) }
                                 }
@@ -595,15 +641,25 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
 
         if (dragNote != null || dragFolder != null) {
             val folderGhost = dragFolder?.let { id -> Store.notebooks.firstOrNull { it.id == id } }
+            val leadPaper = dragNote?.let { Store.get(it)?.paper } ?: 0
+            val papers = listOf(leadPaper) + dragIds.filter { it != dragNote }.mapNotNull { Store.get(it)?.paper }
             Box(
-                Modifier.offset { IntOffset((dragPos.x - 44.dp.toPx()).toInt(), (dragPos.y - 56.dp.toPx()).toInt()) }
-                    .graphicsLayer { rotationZ = 4f; alpha = 0.95f }
+                Modifier
+                    .offset {
+                        val p = if (flying) lerp(flyFrom, flyTo, fly.value) else dragPos
+                        IntOffset((p.x - 48.dp.toPx()).toInt(), (p.y - 56.dp.toPx()).toInt())
+                    }
+                    .graphicsLayer {
+                        val f = if (flying) fly.value else 0f
+                        val l = lift.value
+                        val sc = (0.9f + 0.12f * l) * (if (flyHit) 1f - 0.72f * f else 1f - 0.1f * f)
+                        scaleX = sc; scaleY = sc
+                        alpha = (l.coerceIn(0f, 1f)) * (1f - f)
+                        rotationZ = 3f * l * (1f - f)
+                    }
             ) {
-                if (folderGhost != null) FolderCard(folderGhost, count("nb:${folderGhost.id}"))
-                else Box(Modifier.size(width = 76.dp, height = 96.dp).glass(RoundedCornerShape(14.dp), pal, fill = Color(0xFFFBF1CB))) {
-                    if (selected.size > 1) Text("${selected.size}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).clip(CircleShape).background(NotesBlue).padding(horizontal = 7.dp, vertical = 2.dp))
-                }
+                if (folderGhost != null) Box(Modifier.padding(8.dp).shadow(10.dp, RoundedCornerShape(12.dp))) { FolderCard(folderGhost, count("nb:${folderGhost.id}")) }
+                else NoteDragGhost(papers, dragIds.size)
             }
         }
         mergeAsk?.let { (from, to) ->
@@ -615,6 +671,21 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GhostPill("Cancel", pal) { mergeAsk = null }
                     PrimaryPill("Merge", { Store.mergeNotebook(from, to); if (section == "nb:$from") section = "all"; mergeAsk = null; note = "Merged into $b" })
+                }
+            }
+        }
+        moveAsk?.let { nb ->
+            val n = selected.size
+            val word = if (n == 1) "note" else "notes"
+            GlassSheet(pal, onDismiss = { moveAsk = null }) {
+                SheetTitle("Move to ${nb.name}?", pal)
+                Text("The $n selected $word will go into this folder.", color = pal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GhostPill("Cancel", pal) { moveAsk = null }
+                    PrimaryPill("Move $n $word", {
+                        selected.forEach { id -> Store.get(id)?.let { Store.update(it.copy(notebookId = nb.id)) } }
+                        note = "Moved to ${nb.name}"; moveAsk = null; endSelect()
+                    })
                 }
             }
         }
@@ -861,6 +932,7 @@ fun NoteTile(
     val a by animateFloatAsState(if (shown) 1f else 0.5f, tween(280), label = "a")
     val s by animateFloatAsState(if (shown) 1f else 0.97f, tween(280), label = "s")
     val ty by animateFloatAsState(if (shown) 0f else 8f, tween(280), label = "ty")
+    val dim by animateFloatAsState(if (dragging) 0.35f else 1f, tween(200), label = "dim")
 
     val paper = if (locked) pal.lockedPaper else PaperColors[n.paper % PaperColors.size]
     val foldColor = if (hasFold) LabelColors[n.label - 1] else Color.Transparent
@@ -869,7 +941,7 @@ fun NoteTile(
 
     // Holding selects the note with no other visual change; the drag ghost only appears once the finger moves.
     val root = Modifier.fillMaxWidth()
-        .graphicsLayer { alpha = a * (if (dragging) 0.35f else 1f); scaleX = s; scaleY = s; translationY = with(density) { ty.dp.toPx() } }
+        .graphicsLayer { alpha = a * dim; scaleX = s; scaleY = s; translationY = with(density) { ty.dp.toPx() } }
         .onGloballyPositioned { origin = it.positionInRoot() }
         .pointerInput(Unit) {
             var start = Offset.Zero
@@ -1090,7 +1162,9 @@ fun FolderCard(
     val src = remember { MutableInteractionSource() }
     val pressed by src.collectIsPressedAsState()
     // Only the sheets inside grow: a little on press, more while a note is dragged over the folder.
-    val grow by animateFloatAsState(if (highlight) 1.14f else if (pressed) 1.08f else 1f, tween(170), label = "grow")
+    val grow by animateFloatAsState(if (highlight) 1.16f else if (pressed) 1.08f else 1f, spring(dampingRatio = 0.7f, stiffness = 600f), label = "grow")
+    val lifted by animateFloatAsState(if (highlight) 1.05f else 1f, spring(dampingRatio = 0.65f, stiffness = 600f), label = "lift")
+    val faded by animateFloatAsState(if (ghost) 0.35f else 1f, tween(200), label = "ghost")
     val tint = folderColor(nb)
     var origin by remember { mutableStateOf(Offset.Zero) }
     val startCb by rememberUpdatedState(onDragStart)
@@ -1099,7 +1173,7 @@ fun FolderCard(
     val holdCb by rememberUpdatedState(onHold)
     Box(
         Modifier.width(width).height(width * 0.86f)
-            .graphicsLayer { alpha = if (ghost) 0.35f else 1f }
+            .graphicsLayer { alpha = faded; scaleX = lifted; scaleY = lifted }
             .onGloballyPositioned { origin = it.positionInRoot(); onBounds(it.boundsInRoot()) }
             .pointerInput(Unit) {
                 // Holding marks the folder. Only if the finger then travels does it become a drag, to merge.
@@ -1175,5 +1249,29 @@ private fun FolderMenuSheet(pal: Pal, nb: Notebook, onClose: () -> Unit, onRenam
                 verticalAlignment = Alignment.CenterVertically,
             ) { Text(label, color = color, fontSize = 17.sp, fontWeight = FontWeight.Medium) }
         }
+    }
+}
+
+
+/** What follows the finger while notes are dragged: up to three fanned sheets in their paper colours, and a count. */
+@Composable
+private fun NoteDragGhost(papers: List<Int>, count: Int) {
+    val shown = papers.take(3)
+    Box(Modifier.size(width = 96.dp, height = 112.dp)) {
+        shown.withIndex().reversed().forEach { (i, p) ->
+            Box(
+                Modifier.align(Alignment.Center).offset(x = (i * 4).dp, y = (-i * 3).dp)
+                    .graphicsLayer { rotationZ = i * 5f - if (shown.size > 1) 2f else 0f }
+                    .size(width = 72.dp, height = 90.dp)
+                    .shadow(if (i == 0) 10.dp else 4.dp, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(14.dp)).background(PaperColors[p % PaperColors.size])
+                    .border(1.dp, Color(0x14000000), RoundedCornerShape(14.dp)),
+            )
+        }
+        if (count > 1) Text(
+            "$count", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).clip(CircleShape).background(NotesBlue)
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }

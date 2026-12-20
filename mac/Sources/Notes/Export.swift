@@ -120,7 +120,7 @@ struct FolderCard: View {
                                     .offset(x: g.size.width * 0.18, y: g.size.height * 0.27)
                             }
                             .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
-                            .scaleEffect(targeted ? 1.14 : (hover ? 1.08 : 1), anchor: .center)
+                            .scaleEffect(targeted ? 1.16 : (hover ? 1.08 : 1), anchor: .center)
                         }
                     }
                     FolderFront()
@@ -150,9 +150,11 @@ struct FolderCard: View {
         }
         .onTapGesture(perform: action)
         .onHover { hover = $0 }
-        .animation(.easeOut(duration: 0.18), value: hover)
-        .animation(.easeOut(duration: 0.16), value: targeted)
-        .onDrag { NSItemProvider(object: "folder:\(nb.id)" as NSString) }
+        .animation(.spring(response: 0.3, dampingFraction: 0.85), value: hover)
+        .scaleEffect(targeted ? 1.04 : 1)
+        .animation(.spring(response: 0.28, dampingFraction: 0.75), value: targeted)
+        .onDrag({ NSItemProvider(object: "folder:\(nb.id)" as NSString) },
+                preview: { FolderDragPreview(tint: folderColor(nb), name: nb.name) })
         .onDrop(of: [.plainText], isTargeted: $targeted) { providers in
             guard let p = providers.first else { return false }
             _ = p.loadObject(ofClass: NSString.self) { s, _ in
@@ -160,5 +162,26 @@ struct FolderCard: View {
             }
             return true
         }
+    }
+}
+
+
+/// The folder that follows the pointer while a folder is dragged onto another to merge.
+struct FolderDragPreview: View {
+    let tint: Color
+    let name: String
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(tint)
+            UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12, style: .continuous)
+                .fill(LinearGradient(colors: [Color(hex: 0x2E7FE3).opacity(0.8), Color(hex: 0x183E78).opacity(0.9)], startPoint: .top, endPoint: .bottom))
+                .frame(height: 50)
+            Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                .padding(.horizontal, 10).padding(.bottom, 14)
+        }
+        .frame(width: 92, height: 84)
+        .rotationEffect(.degrees(3))
+        .shadow(color: Color.black.opacity(0.2), radius: 8, y: 4)
+        .padding(10)
     }
 }
