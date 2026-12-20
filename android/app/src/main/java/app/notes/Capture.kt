@@ -193,17 +193,15 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
                     if (files.isNotEmpty()) Text("${files.size} ${if (files.size == 1) "file" else "files"} will be attached", color = ink.copy(alpha = 0.65f), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                 }
                 // Formatting, as in the full editor's toolbar.
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(24.dp)).background(ink.copy(alpha = 0.06f)).padding(horizontal = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconBtn(G.Check, ink) { change(mdPrefixLine(text, "- [ ] "), true) }
-                    IconBtn(G.List, ink) { change(mdPrefixLine(text, "- "), true) }
-                    TextBtn("H") { change(mdPrefixLine(text, "# "), true) }
-                    TextBtn("B") { change(mdWrap(text, "**"), true) }
-                    IconBtn(G.Code, ink) { change(mdCode(text), true) }
-                    IconBtn(G.Undo, if (undo.isEmpty()) ink.copy(alpha = 0.3f) else ink) { if (undo.isNotEmpty()) { redo.add(text); text = undo.removeAt(undo.size - 1) } }
-                    IconBtn(G.Redo, if (redo.isEmpty()) ink.copy(alpha = 0.3f) else ink) { if (redo.isNotEmpty()) { undo.add(text); text = redo.removeAt(redo.size - 1) } }
+                Box(Modifier.padding(top = 8.dp)) {
+                    FormatBar(
+                        value = text, ink = ink, onChange = { change(it, true) },
+                        canUndo = undo.isNotEmpty(), canRedo = redo.isNotEmpty(),
+                        onUndo = { if (undo.isNotEmpty()) { redo.add(text); text = undo.removeAt(undo.size - 1) } },
+                        onRedo = { if (redo.isNotEmpty()) { undo.add(text); text = redo.removeAt(redo.size - 1) } },
+                        barStyle = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(ink.copy(alpha = 0.06f)).padding(horizontal = 2.dp),
+                        panelStyle = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(ink.copy(alpha = 0.06f)),
+                    )
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     IconBtn(G.Image, ink) { pick.launch(arrayOf("image/*")) }

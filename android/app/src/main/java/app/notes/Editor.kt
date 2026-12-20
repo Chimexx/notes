@@ -87,7 +87,6 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     val live = Store.get(id) ?: return
     var title by remember(id) { mutableStateOf(live.title) }
     var body by remember(id) { mutableStateOf(TextFieldValue(live.body)) }
-    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var popup by remember { mutableStateOf("") }          // "", "menu", "colors", "notebook"
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var viewing by remember { mutableStateOf<Attachment?>(null) }
@@ -97,8 +96,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         if (live.title.isEmpty() && live.body.isEmpty()) { kotlinx.coroutines.delay(120); try { titleFocus.requestFocus() } catch (_: Exception) {} }
     }
     val paper = editorPaper(live.paper, dark)
-    val caretLine = body.text.take(body.selection.start.coerceIn(0, body.text.length)).count { it == '\n' }
-    val style = remember(caretLine) { MarkdownTransformation(CardInk, NotesBlue, caretLine) }
+    var panelOpen by remember { mutableStateOf(false) }
 
     // Undo and redo: snapshots, grouped when typing quickly.
     val undo = remember(id) { ArrayList<TextFieldValue>() }
@@ -196,30 +194,23 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 AttachmentRow(id) { viewing = it }
                 MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30, ink = CardInk)
-                Spacer(Modifier.height(110.dp))
+                Spacer(Modifier.height(if (panelOpen) 330.dp else 110.dp))
             }
         }
 
         // The floating glass toolbar from the design.
         val toolbarBottom = if (imeInset > bottomInset) imeInset + 8.dp else bottomInset + 18.dp
-        Row(
-            Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = toolbarBottom)
-                .fillMaxWidth().glass(RoundedCornerShape(28.dp), pg)
-                .padding(horizontal = 4.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconBtn(G.Check, CardInk) { change(mdPrefixLine(body, "- [ ] "), force = true) }
-            IconBtn(G.List, CardInk) { change(mdPrefixLine(body, "- "), force = true) }
-            TextBtn("H") { change(mdPrefixLine(body, "# "), force = true) }
-            TextBtn("B") { change(mdWrap(body, "**"), force = true) }
-            IconBtn(G.Code, CardInk) { change(mdCode(body), force = true) }
-            IconBtn(G.Image, CardInk) { pick.launch(arrayOf("image/*", "application/pdf")) }
-            IconBtn(G.Undo, if (undo.isEmpty()) CardInk.copy(alpha = 0.3f) else CardInk) {
-                if (undo.isNotEmpty()) { redo.add(body); body = undo.removeAt(undo.size - 1) }
-            }
-            IconBtn(G.Redo, if (redo.isEmpty()) CardInk.copy(alpha = 0.3f) else CardInk) {
-                if (redo.isNotEmpty()) { undo.add(body); body = redo.removeAt(redo.size - 1) }
-            }
+        Box(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = toolbarBottom)) {
+            FormatBar(
+                value = body, ink = CardInk, onChange = { change(it, force = true) },
+                canUndo = undo.isNotEmpty(), canRedo = redo.isNotEmpty(),
+                onUndo = { if (undo.isNotEmpty()) { redo.add(body); body = undo.removeAt(undo.size - 1) } },
+                onRedo = { if (redo.isNotEmpty()) { undo.add(body); body = redo.removeAt(redo.size - 1) } },
+                barStyle = Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp), pg).padding(horizontal = 4.dp, vertical = 5.dp),
+                panelStyle = Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp), pg, fill = if (dark) Color(0xEB24282F) else Color(0xE6FFFFFF)),
+                onImage = { pick.launch(arrayOf("image/*", "application/pdf")) },
+                onPanel = { panelOpen = it },
+            )
         }
 
         viewing?.let { a -> AttachmentViewer(a, onClose = { viewing = null }, onRemove = { Store.removeAttachment(a); viewing = null }) }

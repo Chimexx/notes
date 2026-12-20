@@ -1,9 +1,22 @@
 package app.notes
 
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -11,161 +24,24 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Notes are plain Markdown text. The editor only styles the syntax; it never changes the text.
-private val boldRe = Regex("""\*\*(.+?)\*\*""")
-private val italicRe = Regex("""(?<![*\w])\*(?![\s*])(.+?)(?<![\s*])\*(?![*\w])""")
-private val codeRe = Regex("""`([^`\n]+)`""")
-private val headingRe = Regex("""^(#{1,3})\s""")
-private val taskRe = Regex("""^(\s*)[-*] \[( |x|X)\] """)
-private val bulletRe = Regex("""^(\s*)[-*] """)
-private val quoteRe = Regex("""^>\s?""")
+// Compose side of the writing engine (MdCore.kt): how a note looks while it is edited.
 
-val ruleRe = Regex("""^\s*-{3,}\s*$""")
-val listItemRe = Regex("""^([-*+]|\d+\.)\s""")
-private val orderedRe = Regex("""^(\s*)(\d+)\. (.*)$""")
-private val taskLineRe = Regex("""^(\s*)([-*]) \[( |x|X)\] (.*)$""")
-private val bulletLineRe = Regex("""^(\s*)([-*]) (.*)$""")
+fun TextFieldValue.ed() = Ed(text, selection.start, selection.end)
+fun Ed.value() = TextFieldValue(text, TextRange(a, b))
 
-/** Marker characters (#, **, *, `) are hidden everywhere except on the line being edited. */
-private val hidden = SpanStyle(color = Color.Transparent, fontSize = 1.sp)
-
-private val escRe = Regex("""\\([\\`*_{}\[\]()#+\-.!|<>~])""")
-private val linkRe = Regex("""(?<!!)\[([^\]\n]+)]\(([^)\n]+)\)""")
-private val strikeRe = Regex("""~~(.+?)~~""")
-private val fenceRe = Regex("""^\s*```""")
-private val code = SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 15.sp)
-
-class MarkdownTransformation(private val ink: Color, private val accent: Color, private val caretLine: Int = -1) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText {
-        val s = text.text
-        val b = AnnotatedString.Builder(s)
-        val dim = ink.copy(alpha = 0.4f)
-        var start = 0
-        var inFence = false
-        for ((lineNo, line) in s.split("\n").withIndex()) {
-            val end = start + line.length
-            val away = lineNo != caretLine
-            if (fenceRe.containsMatchIn(line)) {
-                inFence = !inFence
-                val tick = line.indexOf("```")
-                b.addStyle(code.copy(color = dim, background = ink.copy(alpha = 0.07f)), start, end)
-                if (away) b.addStyle(hidden, start + tick, start + tick + 3)
-                start = end + 1
-                continue
-            }
-            if (inFence) {
-                b.addStyle(code.copy(background = ink.copy(alpha = 0.07f)), start, end)
-                start = end + 1
-                continue
-            }
-            // Escaped characters (a backslash before punctuation) are plain text, so they are blanked out for matching.
-            val scan = escRe.replace(line) { "  " }
-            if (away) for (m in escRe.findAll(line)) b.addStyle(hidden, start + m.range.first, start + m.range.first + 1)
-            val h = headingRe.find(scan)
-            val t = taskRe.find(scan)
-            val bl = bulletRe.find(scan)
-            when {
-                ruleRe.matches(scan) -> if (away) b.addStyle(SpanStyle(color = Color.Transparent), start, end) else b.addStyle(SpanStyle(color = dim), start, end)
-                h != null -> {
-                    val size = when (h.groupValues[1].length) { 1 -> 26.sp; 2 -> 22.sp; else -> 19.sp }
-                    b.addStyle(SpanStyle(fontSize = size, fontWeight = FontWeight.Bold), start, end)
-                    b.addStyle(SpanStyle(color = dim), start, start + h.value.length)
-                    if (away) b.addStyle(hidden, start, start + h.value.length)
-                }
-                t != null -> {
-                    b.addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold), start + t.groupValues[1].length, start + t.value.length)
-                    if (t.groupValues[2] != " ") {
-                        b.addStyle(SpanStyle(color = dim, textDecoration = TextDecoration.LineThrough), start + t.value.length, end)
-                    }
-                }
-                bl != null -> b.addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold), start + bl.groupValues[1].length, start + bl.value.length)
-                quoteRe.containsMatchIn(scan) -> {
-                    b.addStyle(SpanStyle(fontStyle = FontStyle.Italic, color = ink.copy(alpha = 0.7f)), start, end)
-                    val q = quoteRe.find(scan)!!
-                    if (away) b.addStyle(hidden, start, start + q.value.length)
-                }
-            }
-            for (m in boldRe.findAll(scan)) {
-                b.addStyle(SpanStyle(fontWeight = FontWeight.Bold), start + m.range.first, start + m.range.last + 1)
-                b.addStyle(SpanStyle(color = dim), start + m.range.first, start + m.range.first + 2)
-                b.addStyle(SpanStyle(color = dim), start + m.range.last - 1, start + m.range.last + 1)
-                if (away) {
-                    b.addStyle(hidden, start + m.range.first, start + m.range.first + 2)
-                    b.addStyle(hidden, start + m.range.last - 1, start + m.range.last + 1)
-                }
-            }
-            for (m in italicRe.findAll(scan)) {
-                b.addStyle(SpanStyle(fontStyle = FontStyle.Italic), start + m.range.first, start + m.range.last + 1)
-                if (away) {
-                    b.addStyle(hidden, start + m.range.first, start + m.range.first + 1)
-                    b.addStyle(hidden, start + m.range.last, start + m.range.last + 1)
-                }
-            }
-            for (m in strikeRe.findAll(scan)) {
-                b.addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), start + m.range.first, start + m.range.last + 1)
-                if (away) {
-                    b.addStyle(hidden, start + m.range.first, start + m.range.first + 2)
-                    b.addStyle(hidden, start + m.range.last - 1, start + m.range.last + 1)
-                }
-            }
-            for (m in linkRe.findAll(scan)) {
-                val textEnd = start + m.groups[1]!!.range.last + 1
-                b.addStyle(SpanStyle(color = accent, textDecoration = TextDecoration.Underline), start + m.range.first + 1, textEnd)
-                if (away) {
-                    b.addStyle(hidden, start + m.range.first, start + m.range.first + 1)
-                    b.addStyle(hidden, textEnd, start + m.range.last + 1)
-                }
-            }
-            for (m in codeRe.findAll(scan)) {
-                b.addStyle(
-                    SpanStyle(fontFamily = FontFamily.Monospace, background = ink.copy(alpha = 0.08f)),
-                    start + m.range.first, start + m.range.last + 1,
-                )
-                if (away) {
-                    b.addStyle(hidden, start + m.range.first, start + m.range.first + 1)
-                    b.addStyle(hidden, start + m.range.last, start + m.range.last + 1)
-                }
-            }
-            start = end + 1
-        }
-        return TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
-    }
+/** What the keyboard typed, cleaned up by [mdInput]. Untouched input keeps its composition, so typing stays smooth. */
+fun mdOnValueChange(old: TextFieldValue, input: TextFieldValue): TextFieldValue {
+    val fixed = keepTypedWordOnEnter(old, input)
+    val r = mdInput(old.ed(), fixed.ed())
+    return if (r.text == fixed.text && r.a == fixed.selection.start && r.b == fixed.selection.end) fixed else r.value()
 }
 
-fun mdWrap(v: TextFieldValue, marker: String): TextFieldValue {
-    val a = v.selection.min
-    val z = v.selection.max
-    val t = v.text
-    val out = t.substring(0, a) + marker + t.substring(a, z) + marker + t.substring(z)
-    val sel = if (a == z) TextRange(a + marker.length) else TextRange(a + marker.length, z + marker.length)
-    return v.copy(text = out, selection = sel)
-}
-
-fun mdPrefixLine(v: TextFieldValue, prefix: String): TextFieldValue {
-    val a = v.selection.min
-    val ls = v.text.lastIndexOf('\n', a - 1) + 1
-    val out = v.text.substring(0, ls) + prefix + v.text.substring(ls)
-    return v.copy(text = out, selection = TextRange(v.selection.start + prefix.length, v.selection.end + prefix.length))
-}
-
-/** Tapping the "[ ]" of a checklist line ticks or unticks it. Returns null when the tap was somewhere else. */
-fun mdToggleTask(v: TextFieldValue, offset: Int): TextFieldValue? {
-    val s = v.text
-    if (offset < 0 || offset > s.length) return null
-    val lineStart = s.lastIndexOf('\n', (offset - 1).coerceAtLeast(0)).let { if (it < 0 || offset == 0) 0 else it + 1 }
-    val lineEnd = s.indexOf('\n', lineStart).let { if (it < 0) s.length else it }
-    val m = taskRe.find(s.substring(lineStart, lineEnd)) ?: return null
-    if (offset > lineStart + m.value.length) return null
-    val box = lineStart + m.value.length - 3          // the character inside [ ]
-    val next = if (s[box] == ' ') 'x' else ' '
-    return v.copy(text = s.substring(0, box) + next + s.substring(box + 1))
-}
-
-/** Enter at the end of a list item starts the next one: "1. a" gives "2. ", "- a" gives "- ", "- [ ] a" gives "- [ ] ".
- *  Enter on an empty item ends the list. Anything else is returned unchanged. */
 /**
  * Pressing Enter should add a line break and nothing else. Some keyboards also swap the word being typed for
  * their top suggestion when Enter is pressed; when that happens, keep the word as typed.
@@ -178,80 +54,231 @@ private fun keepTypedWordOnEnter(old: TextFieldValue, new: TextFieldValue): Text
     if (new.text == plain) return new
     val c = new.selection.start
     if (c < 1 || c > new.text.length || new.text[c - 1] != '\n') return new
-    // Same text after the caret, and the only other difference is inside the word that was being typed.
     if (!new.text.endsWith(old.text.substring(at))) return new
     val comp = old.composition!!
     if (comp.end != at || new.text.length - plain.length > 40) return new
     return TextFieldValue(plain, TextRange(at + 1))
 }
 
-fun mdContinueList(old: TextFieldValue, input: TextFieldValue): TextFieldValue {
-    val new = keepTypedWordOnEnter(old, input)
-    if (new.text.length != old.text.length + 1 || !new.selection.collapsed) return new
-    val c = new.selection.start
-    if (c < 1 || new.text[c - 1] != '\n') return new
-    if (new.text.removeRange(c - 1, c) != old.text) return new
-    val ls = if (c - 2 < 0) 0 else new.text.lastIndexOf('\n', c - 2) + 1
-    val prev = new.text.substring(ls, c - 1)
-    val next: String
-    val rest: String
-    val task = taskLineRe.find(prev)
-    val bullet = bulletLineRe.find(prev)
-    val ordered = orderedRe.find(prev)
-    when {
-        task != null -> { next = task.groupValues[1] + task.groupValues[2] + " [ ] "; rest = task.groupValues[4] }
-        bullet != null -> { next = bullet.groupValues[1] + bullet.groupValues[2] + " "; rest = bullet.groupValues[3] }
-        ordered != null -> {
-            next = ordered.groupValues[1] + ((ordered.groupValues[2].toIntOrNull() ?: 0) + 1) + ". "
-            rest = ordered.groupValues[3]
+/** Sizes of the editor's layout, in sp, all scaled from the body text size. */
+class Metrics(val size: Float) {
+    val lineHeight = size * 1.76f
+    val gutter = size * 1.7f         // room for a checkbox, bullet or number
+    val step = size * 1.45f          // one level of list nesting
+    val quoteInset = size * 1.05f
+    val codeInset = size * 0.85f
+    val codeSize = size * 0.88f
+    fun headingSize(k: Block) = when (k) { Block.H1 -> size * 1.5f; Block.H2 -> size * 1.28f; else -> size * 1.12f }
+    fun headingLine(k: Block) = when (k) { Block.H1 -> size * 2.35f; Block.H2 -> size * 2.05f; else -> size * 1.85f }
+    fun listIndent(l: MdLine) = l.level * step + gutter
+}
+
+private val centered = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+private val hidden = SpanStyle(color = Color.Transparent, fontSize = 1.sp)
+
+/**
+ * Styles the note in place. Every line becomes its own paragraph so lists can hang their text beside the
+ * drawn checkbox or bullet; to keep the text's length (and caret positions) unchanged, the line breaks between
+ * paragraphs are swapped for zero-width spaces in what is drawn. Markers are hidden; inline marks show only
+ * while the caret is inside them.
+ */
+class RichText(
+    private val ink: Color,
+    private val m: Metrics,
+    private val sel: TextRange,
+    private val lines: List<MdLine>,
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val s = text.text
+        if (lines.isEmpty() || lines.last().end != s.length) return TransformedText(text, OffsetMapping.Identity)
+        val chars = s.toCharArray()
+        val lastEmpty = lines.size > 1 && lines.last().start == lines.last().end
+        for (i in 0 until lines.size - 1) {
+            val nl = lines[i].end
+            // The break before an empty last line stays, so the caret has a line to sit on.
+            if (!(lastEmpty && i == lines.size - 2)) chars[nl] = '\u200B'
         }
-        else -> return new
+        val b = AnnotatedString.Builder(String(chars))
+        val dim = ink.copy(alpha = 0.42f)
+        val selLo = sel.min
+        val selHi = sel.max
+        fun near(r0: Int, r1: Int) = selLo <= r1 && selHi >= r0
+        val mono = FontFamily.Monospace
+
+        for ((i, l) in lines.withIndex()) {
+            val pEnd = if (i < lines.size - 1) l.end + 1 else l.end
+            if (pEnd > l.start) {
+                val ps = when (l.kind) {
+                    Block.Check, Block.Bullet, Block.Number -> ParagraphStyle(textIndent = TextIndent(m.listIndent(l).sp, m.listIndent(l).sp), lineHeight = m.lineHeight.sp, lineHeightStyle = centered)
+                    Block.Quote -> ParagraphStyle(textIndent = TextIndent(m.quoteInset.sp, m.quoteInset.sp), lineHeight = m.lineHeight.sp, lineHeightStyle = centered)
+                    Block.H1, Block.H2, Block.H3 -> ParagraphStyle(lineHeight = m.headingLine(l.kind).sp, lineHeightStyle = centered)
+                    Block.Code, Block.Fence -> ParagraphStyle(textIndent = TextIndent(m.codeInset.sp, m.codeInset.sp), lineHeight = (m.size * 1.6f).sp, lineHeightStyle = centered)
+                    else -> ParagraphStyle(lineHeight = m.lineHeight.sp, lineHeightStyle = centered)
+                }
+                b.addStyle(ps, l.start, pEnd)
+            }
+            if (l.end <= l.start && l.kind != Block.Fence) continue
+            val onLine = near(l.start, l.end)
+            when (l.kind) {
+                Block.Code -> { b.addStyle(SpanStyle(fontFamily = mono, fontSize = m.codeSize.sp), l.start, l.end); continue }
+                Block.Fence -> {
+                    if (l.end > l.start) {
+                        b.addStyle(SpanStyle(fontFamily = mono, fontSize = (m.size * 0.75f).sp, color = dim), l.start, l.end)
+                        if (!onLine) {
+                            // An opening fence shows only its language name; a closing fence shows nothing.
+                            val lead = s.substring(l.start, l.end).indexOfFirst { it != ' ' && it != '\t' }.coerceAtLeast(0)
+                            if (l.opens) b.addStyle(hidden, l.start, minOf(l.start + lead + 3, l.end)) else b.addStyle(hidden, l.start, l.end)
+                        }
+                    }
+                    continue
+                }
+                Block.Rule -> { b.addStyle(if (onLine) SpanStyle(color = dim) else SpanStyle(color = Color.Transparent), l.start, l.end); continue }
+                Block.H1, Block.H2, Block.H3 -> {
+                    b.addStyle(hidden, l.start, l.markerEnd)
+                    b.addStyle(SpanStyle(fontSize = m.headingSize(l.kind).sp, fontWeight = if (l.kind == Block.H3) FontWeight.SemiBold else FontWeight.Bold), l.markerEnd, l.end)
+                }
+                Block.Check -> {
+                    b.addStyle(hidden, l.start, l.markerEnd)
+                    if (l.checked) b.addStyle(SpanStyle(color = dim, textDecoration = TextDecoration.LineThrough), l.markerEnd, l.end)
+                }
+                Block.Bullet, Block.Number, Block.Quote -> {
+                    b.addStyle(hidden, l.start, l.markerEnd)
+                    if (l.kind == Block.Quote) b.addStyle(SpanStyle(color = ink.copy(alpha = 0.78f), fontStyle = FontStyle.Italic), l.markerEnd, l.end)
+                }
+                else -> {}
+            }
+            inlineStyles(b, s, l, dim, ::near)
+        }
+        return TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
     }
-    return if (rest.isBlank()) {
-        new.copy(text = new.text.substring(0, ls) + new.text.substring(c), selection = TextRange(ls))
-    } else {
-        new.copy(text = new.text.substring(0, c) + next + new.text.substring(c), selection = TextRange(c + next.length))
+
+    private fun inlineStyles(b: AnnotatedString.Builder, s: String, l: MdLine, dim: Color, near: (Int, Int) -> Boolean) {
+        if (l.markerEnd >= l.end) return
+        val body = s.substring(l.markerEnd, l.end)
+        val o = l.markerEnd
+        for (st in Inline.values()) {
+            val look = when (st) {
+                Inline.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
+                Inline.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
+                Inline.Underline -> SpanStyle(textDecoration = TextDecoration.Underline)
+                Inline.Strike -> SpanStyle(textDecoration = TextDecoration.LineThrough)
+                Inline.Highlight -> SpanStyle(background = Color(0x66FFC83D))
+                Inline.Code -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = m.codeSize.sp, background = ink.copy(alpha = 0.09f))
+            }
+            for (mt in st.re.findAll(scanText(body, st))) {
+                val a = o + mt.range.first
+                val z = o + mt.range.last + 1
+                b.addStyle(look, a, z)
+                val showMarks = near(a, z)
+                val mark = if (showMarks) SpanStyle(color = dim) else hidden
+                b.addStyle(mark, a, a + st.open.length)
+                b.addStyle(mark, z - st.close.length, z)
+            }
+        }
+        for (mt in linkRe.findAll(scanText(body))) {
+            val a = o + mt.range.first
+            val z = o + mt.range.last + 1
+            val textEnd = o + mt.groups[1]!!.range.last + 1
+            b.addStyle(SpanStyle(color = NotesBlue, textDecoration = TextDecoration.Underline), a + 1, textEnd)
+            if (!near(a, z)) { b.addStyle(hidden, a, a + 1); b.addStyle(hidden, textEnd, z) }
+        }
+        // A backslash escape shows only its character.
+        var k = body.indexOf('\\')
+        while (k in 0 until body.length - 1) {
+            if (!near(o + k, o + k + 2)) b.addStyle(hidden, o + k, o + k + 1)
+            k = body.indexOf('\\', k + 2)
+        }
     }
 }
 
-
-/** Plain-text preview of Markdown for note cards and search results: no markers, escapes or links. */
-fun plainPreview(md: String): String {
-    var inFence = false
-    val out = ArrayList<String>()
-    for (raw in md.lines()) {
-        if (fenceRe.containsMatchIn(raw)) { inFence = !inFence; continue }
-        if (inFence) { out.add(raw); continue }
-        if (ruleRe.matches(raw)) continue
-        var l = escRe.replace(raw) { "\u0001" + it.groupValues[1] }
-        l = l.replace(Regex("^\\s*[-*+] \\[ \\] "), "\u2610 ")
-            .replace(Regex("^\\s*[-*+] \\[[xX]\\] "), "\u2611 ")
-            .replace(Regex("^\\s*[-*+] "), "\u2022 ")
-            .replace(Regex("^#{1,6}\\s+"), "")
-            .replace(Regex("^>\\s?"), "")
-            .replace(Regex("!\\[([^\\]]*)]\\([^)]*\\)"), "$1")
-            .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
-            .replace("**", "").replace("__", "").replace("~~", "").replace("`", "")
-            .replace(Regex("(?<![*\\w])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![*\\w])"), "$1")
-            .replace("\u0001", "")
-        out.add(l)
+/**
+ * Everything drawn around the text: code block cards, the faint ruled lines, quote bars, dividers,
+ * checkboxes, bullets and list numbers.
+ */
+fun DrawScope.drawRich(lay: TextLayoutResult, text: String, lines: List<MdLine>, ink: Color, m: Metrics, measurer: TextMeasurer, caret: Int) {
+    if (lay.layoutInput.text.length != text.length || lines.isEmpty() || lines.last().end != text.length) return
+    val numbers = listNumbers(lines)
+    val codeRows = HashSet<Int>()
+    val ruleRows = HashSet<Int>()
+    var blockTop = -1f
+    val radius = 10.dp.toPx()
+    val inset = 2.dp.toPx()
+    for ((i, l) in lines.withIndex()) {
+        val first = lay.getLineForOffset(l.start)
+        val last = lay.getLineForOffset(l.end)
+        if (l.inCode) for (r in first..last) codeRows.add(r)
+        if (l.kind == Block.Fence && l.opens) blockTop = lay.getLineTop(first)
+        val closesBlock = l.inCode && blockTop >= 0f && ((l.kind == Block.Fence && !l.opens) || i == lines.size - 1)
+        if (closesBlock) {
+            drawRoundRect(ink.copy(alpha = 0.065f), Offset(0f, blockTop + inset), Size(size.width, lay.getLineBottom(last) - blockTop - 2 * inset), CornerRadius(radius))
+            blockTop = -1f
+        }
     }
-    return out.joinToString("\n")
+    // Faint rules under prose, none in code.
+    for (r in 0 until lay.lineCount) {
+        if (r in codeRows) continue
+        val y = lay.getLineBottom(r) - 1f
+        drawLine(ink.copy(alpha = 0.08f), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+    }
+    val unit = m.size.sp.toPx()
+    for (l in lines) {
+        val first = lay.getLineForOffset(l.start)
+        val top = lay.getLineTop(first)
+        val bottom = lay.getLineBottom(first)
+        val cy = (top + bottom) / 2f
+        val x0 = (l.level * m.step).sp.toPx()
+        when (l.kind) {
+            Block.Rule -> if (!(caret >= l.start && caret <= l.end)) {
+                drawLine(ink.copy(alpha = 0.28f), Offset(0f, cy), Offset(size.width, cy), 1.5.dp.toPx())
+            }
+            Block.Quote -> {
+                val last = lay.getLineForOffset(l.end)
+                drawLine(NotesBlue.copy(alpha = 0.6f), Offset(unit * 0.3f, top + 3.dp.toPx()), Offset(unit * 0.3f, lay.getLineBottom(last) - 3.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
+            }
+            Block.Check -> {
+                val box = unit * 1.12f
+                val left = x0 + unit * 0.1f
+                val tl = Offset(left, cy - box / 2f)
+                if (l.checked) {
+                    drawRoundRect(NotesBlue, tl, Size(box, box), CornerRadius(box * 0.28f))
+                    val p = Path().apply {
+                        moveTo(left + box * 0.26f, cy + box * 0.02f)
+                        lineTo(left + box * 0.44f, cy + box * 0.19f)
+                        lineTo(left + box * 0.75f, cy - box * 0.17f)
+                    }
+                    drawPath(p, Color.White, style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                } else {
+                    val w = 1.7.dp.toPx()
+                    drawRoundRect(ink.copy(alpha = 0.55f), Offset(tl.x + w / 2, tl.y + w / 2), Size(box - w, box - w), CornerRadius(box * 0.28f), style = Stroke(w))
+                }
+            }
+            Block.Bullet -> {
+                val cx = x0 + m.gutter.sp.toPx() * 0.36f
+                val r = unit * 0.15f
+                when (l.level % 3) {
+                    0 -> drawCircle(ink.copy(alpha = 0.8f), r, Offset(cx, cy))
+                    1 -> drawCircle(ink.copy(alpha = 0.8f), r * 0.95f, Offset(cx, cy), style = Stroke(1.4.dp.toPx()))
+                    else -> drawRect(ink.copy(alpha = 0.8f), Offset(cx - r * 0.85f, cy - r * 0.85f), Size(r * 1.7f, r * 1.7f))
+                }
+            }
+            Block.Number -> {
+                val n = numbers[l.start] ?: (l.label.toIntOrNull() ?: 1)
+                val label = measurer.measure(AnnotatedString("$n."), TextStyle(color = ink.copy(alpha = 0.72f), fontSize = m.size.sp, fontWeight = FontWeight.Medium))
+                val right = x0 + m.gutter.sp.toPx() - unit * 0.4f
+                drawText(label, topLeft = Offset(right - label.size.width, cy - label.size.height / 2f))
+            }
+            else -> {}
+        }
+    }
 }
 
-/** Code button: wraps the selection in backticks, or in a fenced block when it spans lines or the line is empty. */
-fun mdCode(v: TextFieldValue): TextFieldValue {
-    val a = v.selection.min
-    val z = v.selection.max
-    val t = v.text
-    val sel = t.substring(a, z)
-    val lineStart = t.lastIndexOf('\n', a - 1) + 1
-    val lineEnd = t.indexOf('\n', z).let { if (it < 0) t.length else it }
-    val lineEmpty = t.substring(lineStart, lineEnd).isBlank()
-    return if (sel.contains('\n') || (a == z && lineEmpty)) {
-        val before = if (a > 0 && t[a - 1] != '\n') "\n" else ""
-        val open = before + "```\n"
-        val out = t.substring(0, a) + open + sel + (if (sel.isEmpty() || sel.endsWith("\n")) "" else "\n") + "```\n" + t.substring(z)
-        v.copy(text = out, selection = TextRange(a + open.length, a + open.length + sel.length))
-    } else mdWrap(v, "`")
+/** The checklist line whose checkbox is at [pos], as the line's start offset. */
+fun checkboxAt(lay: TextLayoutResult, text: String, lines: List<MdLine>, m: Metrics, pos: Offset, density: androidx.compose.ui.unit.Density): Int? {
+    if (lay.layoutInput.text.length != text.length || lines.isEmpty() || lines.last().end != text.length) return null
+    if (pos.y < 0f || pos.y > lay.size.height) return null
+    val row = lay.getLineForVerticalPosition(pos.y)
+    val l = lines.firstOrNull { it.kind == Block.Check && lay.getLineForOffset(it.start) == row } ?: return null
+    val right = with(density) { (m.listIndent(l)).sp.toPx() + 4.dp.toPx() }
+    val left = with(density) { (l.level * m.step).sp.toPx() - 8.dp.toPx() }
+    return if (pos.x in left..right) l.start else null
 }
