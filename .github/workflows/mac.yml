@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Compile
         working-directory: mac
-        run: swift build -c release 2>&1 | tee build.log
+        run: set -o pipefail; swift --version; swift build -c release 2>&1 | tee build.log
       - name: Errors
         if: always()
         working-directory: mac
