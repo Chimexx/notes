@@ -2,7 +2,10 @@
 
 package app.notes
 
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -1259,14 +1262,14 @@ private fun NoteDragGhost(papers: List<Int>, count: Int) {
 fun Modifier.holdToDrag(
     slop: Float, onHold: () -> Unit, onStart: (Offset) -> Unit, onMove: (Offset) -> Unit, onEnd: () -> Unit,
 ): Modifier = pointerInput(Unit) {
-    androidx.compose.foundation.gestures.awaitEachGesture {
-        val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false)
-        val held = androidx.compose.foundation.gestures.awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
         onHold()
         val start = held.position
         var moved = false
         while (true) {
-            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
             val c = ev.changes.firstOrNull { it.id == held.id } ?: break
             if (!c.pressed) { c.consume(); break }
             if (!moved && (c.position - start).getDistance() > slop) { moved = true; onStart(c.position) }
