@@ -8,7 +8,11 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: Editor rules
+        working-directory: mac
+        run: swiftc Sources/Notes/MdCore.swift checks/main.swift -o mdcheck && ./mdcheck
       - name: Compile
+        if: always()
         working-directory: mac
         run: set -o pipefail; swift --version; swift build -c release 2>&1 | tee build.log
       - name: Errors

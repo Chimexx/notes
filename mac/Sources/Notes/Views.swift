@@ -1337,17 +1337,7 @@ struct EditorView: View {
         let paper = Palette.editorPaper[(n?.paper ?? 0) % Palette.editorPaper.count]
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    IconButton(g: .check, tint: Palette.paperInk, help: "Checklist") { actions.prefix("- [ ] ") }
-                    IconButton(g: .list, tint: Palette.paperInk, help: "List") { actions.prefix("- ") }
-                    textTool("H") { actions.prefix("# ") }
-                    textTool("B", bold: true) { actions.wrap("**") }
-                    IconButton(g: .code, tint: Palette.paperInk, help: "Code") { actions.code() }
-                    IconButton(g: .image, tint: Palette.paperInk, help: "Add a picture or PDF") { attachFiles() }
-                    Spacer()
-                    IconButton(g: .undo, tint: Palette.paperInk, help: "Undo") { actions.undo() }
-                    IconButton(g: .redo, tint: Palette.paperInk, help: "Redo") { actions.redo() }
-                }
+                FormatToolbar(actions: actions, onImage: attachFiles)
                 .padding(.leading, 22).padding(.trailing, 56).padding(.top, 26)
                 TextField("Title", text: $title)
                     .textFieldStyle(.plain)

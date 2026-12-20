@@ -354,10 +354,13 @@ fun insertDivider(e: Ed): Ed {
 // ---------- typing ----------
 
 /** Keeps the caret out of hidden markers. */
-fun snapCaret(e: Ed): Ed {
+fun snapCaret(e: Ed, from: Int = -1): Ed {
     if (!e.caret) return e
     val l = lineAt(parseMd(e.text), e.a)
-    return if (l.drawnMarker && e.a < l.markerEnd) Ed(e.text, l.markerEnd) else e
+    if (!(l.drawnMarker && e.a < l.markerEnd)) return e
+    // Moving left from the start of the text goes on to the end of the line above.
+    if (from == l.markerEnd && l.start > 0) return Ed(e.text, l.start - 1)
+    return Ed(e.text, l.markerEnd)
 }
 
 /**
@@ -367,7 +370,7 @@ fun snapCaret(e: Ed): Ed {
  * keeps the indent, and "[] " at the start of a line becomes a checkbox.
  */
 fun mdInput(old: Ed, new: Ed): Ed {
-    if (new.text == old.text) return snapCaret(new)
+    if (new.text == old.text) return snapCaret(new, if (old.caret) old.a else -1)
     val ot = old.text
     // Backspace into a marker.
     if (new.caret && new.text.length == ot.length - 1) {

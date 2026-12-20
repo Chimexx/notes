@@ -136,16 +136,7 @@ struct QuickCaptureView: View {
                     Text("\(files.count) \(files.count == 1 ? "file" : "files") will be attached")
                         .font(.system(size: 12)).foregroundStyle(Palette.cardText).padding(.bottom, 6)
                 }
-                HStack(spacing: 2) {
-                    IconButton(g: .check, tint: Palette.paperInk, help: "Checklist") { actions.prefix("- [ ] ") }
-                    IconButton(g: .list, tint: Palette.paperInk, help: "List") { actions.prefix("- ") }
-                    tool("H") { actions.prefix("# ") }
-                    tool("B", bold: true) { actions.wrap("**") }
-                    IconButton(g: .code, tint: Palette.paperInk, help: "Code") { actions.code() }
-                    IconButton(g: .undo, tint: Palette.paperInk, help: "Undo") { actions.undo() }
-                    IconButton(g: .redo, tint: Palette.paperInk, help: "Redo") { actions.redo() }
-                    Spacer()
-                }
+                FormatToolbar(actions: actions, compact: true)
                 .padding(.bottom, 2)
                 HStack(spacing: 6) {
                     IconButton(g: .image, tint: Palette.paperInk, help: "Add a picture") { attach(["png", "jpg", "jpeg", "heic", "webp"]) }

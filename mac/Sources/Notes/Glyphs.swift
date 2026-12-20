@@ -34,6 +34,7 @@ enum G: String {
     case gridLarge, gridSmall, listThumb, listCard
     case bell, pin, cycle, cal, sparkle, tick, chevL, chevR
     case selectCircle, layout, sortLines
+    case numList, highlight, indent, outdent, divider
 
     var d: String {
         switch self {
@@ -77,6 +78,11 @@ enum G: String {
         case .folder: return "M 3 7.5 C 3 6.4 3.9 5.5 5 5.5 L 9 5.5 L 11 8 L 19 8 C 20.1 8 21 8.9 21 10 L 21 17 C 21 18.1 20.1 19 19 19 L 5 19 C 3.9 19 3 18.1 3 17 Z"
         case .sort: return "M 7 5 L 7 19 M 3.5 15.5 L 7 19 L 10.5 15.5 M 17 19 L 17 5 M 13.5 8.5 L 17 5 L 20.5 8.5"
         case .tag: return "M 3 12 L 3 4 C 3 3.448 3.448 3 4 3 L 12 3 L 21 12 L 12 21 Z  M 8 8 L 8 8.01"
+        case .numList: return "M 10 6 L 20 6 M 10 12 L 20 12 M 10 18 L 20 18 M 4.2 4.6 L 5.6 3.8 L 5.6 8.2 M 3.9 10.6 C 4.3 9.7 6.3 9.7 6.4 10.9 C 6.5 11.9 4.3 12.6 3.9 13.9 L 6.6 13.9 M 3.9 16.3 C 4.5 15.4 6.4 15.6 6.3 16.8 C 6.2 17.6 5.3 17.8 4.9 17.8 C 5.5 17.8 6.6 18.1 6.5 19.2 C 6.3 20.4 4.4 20.4 3.9 19.5"
+        case .highlight: return "M 14.5 4 L 20 9.5 L 11.5 18 L 6 12.5 Z M 6 12.5 L 4.2 17.8 L 6.2 19.8 L 11.5 18 M 4 22 L 20 22"
+        case .indent: return "M 11 6 L 20 6 M 11 12 L 20 12 M 11 18 L 20 18 M 4 8.5 L 7.5 12 L 4 15.5"
+        case .outdent: return "M 11 6 L 20 6 M 11 12 L 20 12 M 11 18 L 20 18 M 7.5 8.5 L 4 12 L 7.5 15.5"
+        case .divider: return "M 5 4 L 5 8 L 19 8 L 19 4 M 3 12 L 21 12 M 5 20 L 5 16 L 19 16 L 19 20"
         case .code: return "M 8 7 L 3 12 L 8 17 M 16 7 L 21 12 L 16 17 M 14 4 L 10 20"
         case .phone: return "M 8 3 L 16 3 L 17.5 4.5 L 17.5 19.5 L 16 21 L 8 21 L 6.5 19.5 L 6.5 4.5 Z M 11 18 L 13 18"
         case .laptop: return "M 5 6 L 19 6 L 20 7 L 20 15 L 19 16 L 5 16 L 4 15 L 4 7 Z M 2.5 19 L 21.5 19"
