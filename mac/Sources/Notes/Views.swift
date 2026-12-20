@@ -1778,18 +1778,26 @@ private struct ToolSegment: View {
 /// with a count badge when more than one note travels.
 struct DragStack: View {
     let papers: [Int]
+
+    private func sheet(_ i: Int, _ p: Int, of n: Int) -> some View {
+        let fill: Color = Palette.paper[p % Palette.paper.count]
+        let tilt: Double = Double(i) * 5 - (n > 1 ? 2 : 0)
+        let dx: CGFloat = CGFloat(i) * 4
+        let dy: CGFloat = CGFloat(i) * -3
+        return RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(fill)
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.black.opacity(0.08), lineWidth: 1))
+            .frame(width: 70, height: 88)
+            .rotationEffect(.degrees(tilt))
+            .offset(x: dx, y: dy)
+            .shadow(color: Color.black.opacity(0.18), radius: 6, y: 3)
+    }
+
     var body: some View {
-        let shown = Array(papers.prefix(3))
-        ZStack {
-            ForEach(Array(shown.enumerated().reversed()), id: \.offset) { i, p in
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Palette.paper[p % Palette.paper.count])
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.black.opacity(0.08), lineWidth: 1))
-                    .frame(width: 70, height: 88)
-                    .rotationEffect(.degrees(Double(i) * 5 - (shown.count > 1 ? 2 : 0)))
-                    .offset(x: CGFloat(i) * 4, y: CGFloat(i) * -3)
-                    .shadow(color: Color.black.opacity(0.18), radius: 6, y: 3)
-            }
+        let shown: [Int] = Array(papers.prefix(3))
+        let order: [Int] = Array((0..<shown.count).reversed())
+        return ZStack {
+            ForEach(order, id: \.self) { i in sheet(i, shown[i], of: shown.count) }
             if papers.count > 1 {
                 Text("\(papers.count)")
                     .font(.system(size: 12, weight: .bold)).foregroundStyle(.white)
