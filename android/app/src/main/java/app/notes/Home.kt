@@ -943,21 +943,8 @@ fun NoteTile(
     val root = Modifier.fillMaxWidth()
         .graphicsLayer { alpha = a * dim; scaleX = s; scaleY = s; translationY = with(density) { ty.dp.toPx() } }
         .onGloballyPositioned { origin = it.positionInRoot() }
-        .pointerInput(Unit) {
-            var start = Offset.Zero
-            var moved = false
-            detectDragGesturesAfterLongPress(
-                onDragStart = { o -> start = o; moved = false; holdCb() },
-                onDrag = { c, _ ->
-                    c.consume()
-                    if (!moved && (c.position - start).getDistance() > slop) { moved = true; startCb(origin + c.position) }
-                    if (moved) dragCb(origin + c.position)
-                },
-                onDragEnd = { if (moved) endCb(); moved = false },
-                onDragCancel = { if (moved) endCb(); moved = false },
-            )
-        }
-        .combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = {})
+        .holdToDrag(slop, { holdCb() }, { p -> startCb(origin + p) }, { p -> dragCb(origin + p) }, { endCb() })
+        .clickable(interactionSource = source, indication = null, onClick = onClick)
 
     @Composable
     fun Card(mod: Modifier, big: Boolean, showRadio: Boolean) {
@@ -1175,21 +1162,8 @@ fun FolderCard(
         Modifier.width(width).height(width * 0.86f)
             .graphicsLayer { alpha = faded; scaleX = lifted; scaleY = lifted }
             .onGloballyPositioned { origin = it.positionInRoot(); onBounds(it.boundsInRoot()) }
-            .pointerInput(Unit) {
-                // Holding marks the folder. Only if the finger then travels does it become a drag, to merge.
-                var travel = 0f
-                var dragging = false
-                detectDragGesturesAfterLongPress(
-                    onDragStart = { travel = 0f; dragging = false; holdCb() },
-                    onDrag = { c, d ->
-                        c.consume()
-                        if (!dragging) { travel += d.getDistance(); if (travel > 28.dp.toPx()) { dragging = true; startCb(origin + c.position) } }
-                        else dragCb(origin + c.position)
-                    },
-                    onDragEnd = { if (dragging) endCb(); dragging = false },
-                    onDragCancel = { if (dragging) endCb(); dragging = false },
-                )
-            }
+            // Holding marks the folder. Only if the finger then travels does it become a drag, to merge.
+            .holdToDrag(with(LocalDensity.current) { 24.dp.toPx() }, { holdCb() }, { p -> startCb(origin + p) }, { p -> dragCb(origin + p) }, { endCb() })
             .clickable(interactionSource = src, indication = null, onClick = onClick),
     ) {
         Canvas(Modifier.fillMaxSize()) {
@@ -1273,5 +1247,32 @@ private fun NoteDragGhost(papers: List<Int>, count: Int) {
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 2.dp).clip(CircleShape).background(NotesBlue)
                 .padding(horizontal = 8.dp, vertical = 2.dp),
         )
+    }
+}
+
+
+/**
+ * Hold, then drag. After the hold fires, the finger belongs to this gesture: list scrolling stops, every move is
+ * reported once it passes [slop], and the release is swallowed so the hold is not also read as a tap.
+ * Positions are local to the element.
+ */
+fun Modifier.holdToDrag(
+    slop: Float, onHold: () -> Unit, onStart: (Offset) -> Unit, onMove: (Offset) -> Unit, onEnd: () -> Unit,
+): Modifier = pointerInput(Unit) {
+    androidx.compose.foundation.gestures.awaitEachGesture {
+        val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false)
+        val held = androidx.compose.foundation.gestures.awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+        onHold()
+        val start = held.position
+        var moved = false
+        while (true) {
+            val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val c = ev.changes.firstOrNull { it.id == held.id } ?: break
+            if (!c.pressed) { c.consume(); break }
+            if (!moved && (c.position - start).getDistance() > slop) { moved = true; onStart(c.position) }
+            if (moved) onMove(c.position)
+            c.consume()
+        }
+        if (moved) onEnd()
     }
 }
