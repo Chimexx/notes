@@ -425,7 +425,9 @@ struct MarkdownEditor: NSViewRepresentable {
                 storage.addAttributes([.paragraphStyle: para((m.size * 1.6).rounded(), indent: m.codeInset), .font: mono, .noRule: true], range: pr)
                 continue
             case .fence:
-                storage.addAttributes([.paragraphStyle: para((m.size * 1.6).rounded(), indent: m.codeInset), .noRule: true], range: pr)
+                // A closing fence is only the card's bottom edge, so it is kept short.
+                let h = (m.size * (!l.opens && !onLine ? 0.8 : 1.6)).rounded()
+                storage.addAttributes([.paragraphStyle: para(h, indent: m.codeInset), .noRule: true], range: pr)
                 storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: m.size * 0.75, weight: .medium), .foregroundColor: dim], range: lr)
                 if !onLine {
                     let lead = (ns.substring(with: lr) as String).prefix { $0 == " " || $0 == "\t" }.count

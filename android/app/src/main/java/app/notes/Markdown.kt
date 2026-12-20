@@ -74,7 +74,7 @@ class Metrics(val size: Float) {
 }
 
 private val centered = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
-private val hidden = SpanStyle(color = Color.Transparent, fontSize = 1.sp)
+private val hidden = SpanStyle(color = Color.Transparent, fontSize = 0.1.sp, letterSpacing = 0.sp)
 
 /**
  * Styles the note in place. Every line becomes its own paragraph so lists can hang their text beside the
@@ -107,18 +107,20 @@ class RichText(
 
         for ((i, l) in lines.withIndex()) {
             val pEnd = if (i < lines.size - 1) l.end + 1 else l.end
+            val onLine = near(l.start, l.end)
             if (pEnd > l.start) {
                 val ps = when (l.kind) {
                     Block.Check, Block.Bullet, Block.Number -> ParagraphStyle(textIndent = TextIndent(m.listIndent(l).sp, m.listIndent(l).sp), lineHeight = m.lineHeight.sp, lineHeightStyle = centered)
                     Block.Quote -> ParagraphStyle(textIndent = TextIndent(m.quoteInset.sp, m.quoteInset.sp), lineHeight = m.lineHeight.sp, lineHeightStyle = centered)
                     Block.H1, Block.H2, Block.H3 -> ParagraphStyle(lineHeight = m.headingLine(l.kind).sp, lineHeightStyle = centered)
-                    Block.Code, Block.Fence -> ParagraphStyle(textIndent = TextIndent(m.codeInset.sp, m.codeInset.sp), lineHeight = (m.size * 1.6f).sp, lineHeightStyle = centered)
+                    // A closing fence is only the card's bottom edge, so it is kept short.
+                    Block.Fence -> ParagraphStyle(textIndent = TextIndent(m.codeInset.sp, m.codeInset.sp), lineHeight = (m.size * if (!l.opens && !onLine) 0.8f else 1.6f).sp, lineHeightStyle = centered)
+                    Block.Code -> ParagraphStyle(textIndent = TextIndent(m.codeInset.sp, m.codeInset.sp), lineHeight = (m.size * 1.6f).sp, lineHeightStyle = centered)
                     else -> ParagraphStyle(lineHeight = m.lineHeight.sp, lineHeightStyle = centered)
                 }
                 b.addStyle(ps, l.start, pEnd)
             }
             if (l.end <= l.start && l.kind != Block.Fence) continue
-            val onLine = near(l.start, l.end)
             when (l.kind) {
                 Block.Code -> { b.addStyle(SpanStyle(fontFamily = mono, fontSize = m.codeSize.sp), l.start, l.end); continue }
                 Block.Fence -> {
@@ -163,7 +165,7 @@ class RichText(
                 Inline.Underline -> SpanStyle(textDecoration = TextDecoration.Underline)
                 Inline.Strike -> SpanStyle(textDecoration = TextDecoration.LineThrough)
                 Inline.Highlight -> SpanStyle(background = Color(0x66FFC83D))
-                Inline.Code -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = m.codeSize.sp, background = ink.copy(alpha = 0.09f))
+                Inline.Code -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = m.codeSize.sp, background = ink.copy(alpha = 0.07f))
             }
             for (mt in st.re.findAll(scanText(body, st))) {
                 val a = o + mt.range.first

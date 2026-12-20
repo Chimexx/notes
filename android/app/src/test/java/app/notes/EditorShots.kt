@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -48,7 +50,7 @@ class EditorShots {
         val v = TextFieldValue(sample, TextRange(sample.length))
         paparazzi.snapshot {
             Column(Modifier.fillMaxSize().background(paper).padding(top = 24.dp)) {
-                Box(Modifier.weight(1f).padding(horizontal = 20.dp)) {
+                Box(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                     MarkdownBody(v, { _, _ -> }, Modifier.fillMaxWidth(), "Start writing", ink = ink)
                 }
                 Box(Modifier.padding(12.dp)) {
