@@ -505,6 +505,8 @@ struct MarkdownEditor: NSViewRepresentable {
 struct FormatToolbar: View {
     @ObservedObject var actions: EditorActions
     var compact = false
+    /// The narrowest bar: the rest moves into the Aa menu.
+    var mini = false
     var onImage: (() -> Void)? = nil
 
     var body: some View {
@@ -513,16 +515,20 @@ struct FormatToolbar: View {
                 .keyboardShortcut("l", modifiers: [.command, .shift])
             tool(.list, "Bulleted list (\u{21E7}\u{2318}8)", on: actions.block == .bullet) { actions.apply(block: .bullet) }
                 .keyboardShortcut("8", modifiers: [.command, .shift])
-            tool(.numList, "Numbered list (\u{21E7}\u{2318}7)", on: actions.block == .number) { actions.apply(block: .number) }
-                .keyboardShortcut("7", modifiers: [.command, .shift])
+            if !mini {
+                tool(.numList, "Numbered list (\u{21E7}\u{2318}7)", on: actions.block == .number) { actions.apply(block: .number) }
+                    .keyboardShortcut("7", modifiers: [.command, .shift])
+            }
             styleMenu
             separator
             word("B", "Bold (\u{2318}B)", on: actions.inline.contains(.bold), font: .system(size: 16, weight: .bold)) { actions.toggle(.bold) }
                 .keyboardShortcut("b", modifiers: .command)
-            word("I", "Italic (\u{2318}I)", on: actions.inline.contains(.italic), font: .system(size: 16, weight: .regular, design: .serif).italic()) { actions.toggle(.italic) }
-                .keyboardShortcut("i", modifiers: .command)
-            word("U", "Underline (\u{2318}U)", on: actions.inline.contains(.underline), font: .system(size: 15, weight: .semibold), underline: true) { actions.toggle(.underline) }
-                .keyboardShortcut("u", modifiers: .command)
+            if !mini {
+                word("I", "Italic (\u{2318}I)", on: actions.inline.contains(.italic), font: .system(size: 16, weight: .regular, design: .serif).italic()) { actions.toggle(.italic) }
+                    .keyboardShortcut("i", modifiers: .command)
+                word("U", "Underline (\u{2318}U)", on: actions.inline.contains(.underline), font: .system(size: 15, weight: .semibold), underline: true) { actions.toggle(.underline) }
+                    .keyboardShortcut("u", modifiers: .command)
+            }
             if !compact {
                 word("S", "Strikethrough (\u{21E7}\u{2318}X)", on: actions.inline.contains(.strike), font: .system(size: 15, weight: .semibold), strike: true) { actions.toggle(.strike) }
                     .keyboardShortcut("x", modifiers: [.command, .shift])
@@ -539,7 +545,7 @@ struct FormatToolbar: View {
             if let onImage = onImage {
                 tool(.image, "Add a picture or PDF", on: false, action: onImage)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
             tool(.undo, "Undo (\u{2318}Z)", on: false) { actions.undo() }
             tool(.redo, "Redo (\u{21E7}\u{2318}Z)", on: false) { actions.redo() }
         }
@@ -578,7 +584,13 @@ struct FormatToolbar: View {
             Button("Quote") { actions.apply(block: .quote) }
             Button("Code block") { actions.codeBlock() }
             Button("Divider") { actions.divider() }
-            if compact {
+            if mini {
+                Divider()
+                Button("Numbered list") { actions.apply(block: .number) }
+                Button("Italic") { actions.toggle(.italic) }
+                Button("Underline") { actions.toggle(.underline) }
+            }
+            if compact || mini {
                 Divider()
                 Button("Strikethrough") { actions.toggle(.strike) }
                 Button("Highlight") { actions.toggle(.highlight) }

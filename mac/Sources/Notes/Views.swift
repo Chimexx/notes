@@ -1337,7 +1337,12 @@ struct EditorView: View {
         let paper = Palette.editorPaper[(n?.paper ?? 0) % Palette.editorPaper.count]
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
-                FormatToolbar(actions: actions, onImage: attachFiles)
+                // The bar gives up buttons (into its Aa menu) before it pushes the side columns out of the window.
+                ViewThatFits(in: .horizontal) {
+                    FormatToolbar(actions: actions, onImage: attachFiles)
+                    FormatToolbar(actions: actions, compact: true, onImage: attachFiles)
+                    FormatToolbar(actions: actions, compact: true, mini: true, onImage: attachFiles)
+                }
                 .padding(.leading, 22).padding(.trailing, 56).padding(.top, 26)
                 TextField("Title", text: $title)
                     .textFieldStyle(.plain)
@@ -1353,7 +1358,8 @@ struct EditorView: View {
                 MarkdownEditor(text: $bodyText, actions: actions)
                     .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(-1)   // the paper narrows first; the side columns keep their width
             .background(FoldShape(cut: 44, radius: 0).fill(paper))
             .overlay(alignment: .topTrailing) {
                 // Every note has its folded corner; a label colours it.
