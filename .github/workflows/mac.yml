@@ -10,6 +10,9 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: No SwiftUI macros (Command Line Tools cannot expand them)
+        working-directory: mac
+        run: "! grep -rnE '^[[:space:]]*@State[[:space:]]|@Observable[[:space:]]|#Preview' Sources"
       - name: Editor rules
         working-directory: mac
         run: swiftc Sources/Notes/MdCore.swift checks/main.swift -o mdcheck && ./mdcheck
