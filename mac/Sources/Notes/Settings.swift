@@ -26,6 +26,9 @@ struct SettingsSheet: View {
         .buttonStyle(PressStyle())
     }
 
+    @Local private var summaryOn = MorningSummary.on
+    @Local private var summaryHour = MorningSummary.hour
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Settings").font(.system(size: 20, weight: .semibold))
@@ -34,6 +37,15 @@ struct SettingsSheet: View {
                 option("System", 0)
                 option("Light", 1)
                 option("Dark", 2)
+            }
+            Text("Reminders").font(.system(size: 12, weight: .semibold)).foregroundStyle(Mac.muted)
+            Toggle("Morning summary of the day's reminders", isOn: Binding(get: { summaryOn }, set: { summaryOn = $0; MorningSummary.on = $0 }))
+                .toggleStyle(.switch).font(.system(size: 13))
+            if summaryOn {
+                Picker("Time", selection: Binding(get: { summaryHour }, set: { summaryHour = $0; MorningSummary.hour = $0 })) {
+                    ForEach(6...10, id: \.self) { h in Text("\(h) AM").tag(h) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
             }
             HStack {
                 Spacer()

@@ -59,14 +59,20 @@ struct RemindersView: View {
                             Glyph(g: tab == 0 ? .bell : .tick, size: 36, color: Mac.muted)
                             Text(tab == 0 ? "Nothing coming up" : "No completed reminders").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.ink)
                             Text(tab == 0 ? "Click New reminder and type something like “Call mum tomorrow at 5pm” or “Ada’s birthday 12 March”."
-                                          : "Reminders whose time has passed, or that you tick off, show here.")
+                                          : "Reminders you tick off show here.")
                                 .font(.system(size: 13)).foregroundStyle(Mac.muted).multilineTextAlignment(.center).frame(maxWidth: 360)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 70)
                     }
                     if tab == 0 {
-                        let pinned = shown.filter { $0.pinned }.sorted { ($0.next(after: now) ?? .max) < ($1.next(after: now) ?? .max) }
-                        let rest = shown.filter { !$0.pinned }.sorted { ($0.next(after: now) ?? .max) < ($1.next(after: now) ?? .max) }
+                        // Missed one-offs stay at the top until they are ticked off.
+                        let late = shown.filter { $0.overdue(now) }.sorted { $0.anchor > $1.anchor }
+                        if !late.isEmpty {
+                            GroupHead(text: "Overdue", color: Color(hex: 0xE5534B))
+                            ForEach(late) { r in row(r) }
+                        }
+                        let pinned = shown.filter { $0.pinned && !$0.overdue(now) }.sorted { ($0.next(after: now) ?? .max) < ($1.next(after: now) ?? .max) }
+                        let rest = shown.filter { !$0.pinned && !$0.overdue(now) }.sorted { ($0.next(after: now) ?? .max) < ($1.next(after: now) ?? .max) }
                         if !pinned.isEmpty {
                             GroupHead(text: "Pinned")
                             ForEach(pinned) { r in row(r) }
@@ -126,8 +132,9 @@ struct RemindersView: View {
 
 private struct GroupHead: View {
     let text: String
+    var color: Color = Palette.ink
     var body: some View {
-        Text(text).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.ink).padding(.top, 14).padding(.bottom, 2).padding(.leading, 4)
+        Text(text).font(.system(size: 15, weight: .semibold)).foregroundStyle(color).padding(.top, 14).padding(.bottom, 2).padding(.leading, 4)
     }
 }
 
@@ -178,7 +185,9 @@ private struct ReminderRowView: View {
 
     var body: some View {
         let completed = r.completed(now)
+        let late = r.overdue(now)
         let next = r.next(after: now)
+        let note = r.noteId.isEmpty ? nil : Store.shared.note(r.noteId).flatMap { $0.trashedAt == nil ? $0 : nil }
         HStack(spacing: 12) {
             Button(action: { if completed { ReminderStore.shared.restore(r.id) } else { withAnimation { ReminderStore.shared.complete(r.id) } } }) {
                 ZStack {
@@ -193,8 +202,18 @@ private struct ReminderRowView: View {
                 Text(r.title.isEmpty ? "Untitled" : r.title).font(.system(size: 14.5, weight: .semibold)).strikethrough(completed)
                     .foregroundStyle(completed ? Mac.muted : Palette.ink).lineLimit(2)
                 HStack(spacing: 8) {
-                    Text(whenText(next ?? r.anchor, allDay: r.allDay, now: now)).font(.system(size: 12.5))
-                        .foregroundStyle(!completed && (next ?? .max) - now < 3_600_000 ? Palette.blue : Mac.muted)
+                    Text((late ? "Overdue · " : "") + whenText(next ?? r.anchor, allDay: r.allDay, now: now)).font(.system(size: 12.5))
+                        .foregroundStyle(late ? Color(hex: 0xE5534B) : (!completed && (next ?? .max) - now < 3_600_000 ? Palette.blue : Mac.muted))
+                    if let note = note {
+                        Button(action: { RemindersNav.shared.note = note.id }) {
+                            HStack(spacing: 4) {
+                                Glyph(g: .note, size: 11, color: Palette.blue)
+                                Text(note.title.isEmpty ? "Note" : note.title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.blue).lineLimit(1)
+                            }
+                            .padding(.horizontal, 8).frame(height: 20).frame(maxWidth: 160).background(Capsule().fill(Palette.blue.opacity(0.14)))
+                        }
+                        .buttonStyle(.plain).help("Open the note")
+                    }
                     HStack(spacing: 5) {
                         Circle().fill(r.category.color).frame(width: 7, height: 7)
                         Text(r.category.label).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Palette.ink)
@@ -243,6 +262,7 @@ struct ReminderEditorSheet: View {
     @Local private var category: RCategory = .personal
     @Local private var pinned = false
     @Local private var early = -1
+    @Local private var nag = 0
     @Local private var chosen: String? = nil
     @Local private var loaded = false
     @Local private var confirmDelete = false
@@ -253,7 +273,7 @@ struct ReminderEditorSheet: View {
         r.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
         r.anchor = Int64(at.timeIntervalSince1970 * 1000)
         r.allDay = allDay; r.repeatRule = rule; r.weekdays = rule == .weekly ? weekdays : 0
-        r.category = category; r.pinned = pinned; r.early = early
+        r.category = category; r.pinned = pinned; r.early = early; r.nag = nag
         if r.anchor != initial.anchor || rule != initial.repeatRule { r.doneThrough = 0 }
         return r
     }
@@ -344,6 +364,12 @@ struct ReminderEditorSheet: View {
                             Text(c.1).tag(c.0)
                         }
                     }
+                    Picker("Keep reminding until done", selection: $nag) {
+                        Text("Off").tag(0)
+                        Text("Every 15 minutes").tag(15)
+                        Text("Every 30 minutes").tag(30)
+                        Text("Every hour").tag(60)
+                    }
                     Picker("Category", selection: $category) {
                         ForEach(RCategory.allCases) { c in
                             Label { Text(c.label) } icon: { Image(systemName: "circle.fill").foregroundStyle(c.color) }.tag(c)
@@ -377,7 +403,7 @@ struct ReminderEditorSheet: View {
             title = initial.title; details = initial.details
             at = initial.anchor > 0 ? Date(timeIntervalSince1970: Double(initial.anchor) / 1000)
                 : Calendar.current.date(bySettingHour: min(23, Calendar.current.component(.hour, from: Date()) + 1), minute: 0, second: 0, of: Date()) ?? Date().addingTimeInterval(3600)
-            allDay = initial.allDay; rule = initial.repeatRule; weekdays = initial.weekdays; early = initial.early
+            allDay = initial.allDay; rule = initial.repeatRule; weekdays = initial.weekdays; early = initial.early; nag = initial.nag
             category = initial.category; pinned = initial.pinned
         }
         .alert("Delete this reminder?", isPresented: $confirmDelete) {

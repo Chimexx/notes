@@ -120,6 +120,9 @@ struct ContentView: View {
         .onChange(of: remindersNav.open) { open in
             if open { openId = nil; section = .reminders; remindersNav.open = false }
         }
+        .onChange(of: remindersNav.note) { id in
+            if let id { remindersNav.note = nil; if section == .reminders { section = .all }; openNote(id) }
+        }
         .sheet(isPresented: $showSync) { SyncSheet { showSync = false } }
         .sheet(isPresented: $showSettings) { SettingsSheet { showSettings = false } }
         .sheet(isPresented: $showNewNotebook) {
@@ -480,6 +483,7 @@ struct NoteTile: View {
             HStack(spacing: 6) {
                 Text(dateText(note.updatedAt)).font(.system(size: 12)).foregroundStyle(Mac.muted)
                 if note.favorite { Glyph(g: .star, size: 13, color: Palette.gold, fill: true) }
+                if noteHasReminder(note.id) { Glyph(g: .bell, size: 13, color: Palette.blue) }
             }
         }
     }
@@ -496,6 +500,7 @@ struct NoteTile: View {
                         HStack(spacing: 4) {
                             Text(dateText(note.updatedAt)).font(.system(size: 12)).foregroundStyle(Mac.muted)
                             if note.favorite { Glyph(g: .star, size: 13, color: Palette.gold, fill: true) }
+                            if noteHasReminder(note.id) { Glyph(g: .bell, size: 13, color: Palette.blue) }
                         }
                     }
                 }
@@ -1222,6 +1227,7 @@ struct NoteListColumn: View {
                         Spacer(minLength: 0)
                         if locked { Glyph(g: .lock, size: 13, color: Mac.muted) }
                         if note.favorite { Glyph(g: .star, size: 13, color: Palette.gold, fill: true) }
+                        if noteHasReminder(note.id) { Glyph(g: .bell, size: 13, color: Palette.blue) }
                         if note.label > 0 { Circle().fill(Palette.labels[note.label - 1]).frame(width: 9, height: 9) }
                     }
                     Text(locked ? "\(dateText(note.updatedAt))   Locked" : "\(dateText(note.updatedAt))   \(plainPreview(note.body).replacingOccurrences(of: "\n", with: " "))")
@@ -1252,6 +1258,7 @@ struct EditorView: View {
     @Local private var pending: DispatchWorkItem? = nil
     @StateObject private var actions = EditorActions()
     @Local private var showHistory = false
+    @Local private var remindDraft: Reminder? = nil
     @Local private var askLock = false
     @Local private var confirmTrash = false
 
@@ -1371,6 +1378,9 @@ struct EditorView: View {
             inspector(n)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .sheet(item: Binding(get: { remindDraft }, set: { remindDraft = $0 })) { r in
+            ReminderEditorSheet(initial: r, isNew: true) { remindDraft = nil }
+        }
         .onAppear {
             if !loaded, let nn = note { title = nn.title; bodyText = nn.body; loaded = true }
         }
@@ -1410,6 +1420,14 @@ struct EditorView: View {
                     } else if Gate.available() {
                         edit { $0.locked = true }
                     }
+                }
+                IconButton(g: .bell, help: "Remind me about this note") {
+                    pending?.cancel(); save()
+                    var r = Reminder()
+                    let first = bodyText.components(separatedBy: "\n").map { plainPreview($0).trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+                    r.title = title.isEmpty ? String(first.prefix(60)) : title
+                    r.noteId = id
+                    remindDraft = r
                 }
                 IconButton(g: .clock, help: "Version history") { pending?.cancel(); save(); showHistory = true }
                 IconButton(g: .up, help: "Export as .md", action: exportMarkdown)

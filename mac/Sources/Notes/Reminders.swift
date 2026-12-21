@@ -56,6 +56,10 @@ struct Reminder: Identifiable, Equatable {
     var deleted = false
     /// Minutes before the time for an early heads-up; -1 picks it from the kind of reminder.
     var early = -1
+    /// The note this reminder is about, if any; its notification opens that note.
+    var noteId = ""
+    /// Minutes between repeat alerts until it is marked done; 0 rings once.
+    var nag = 0
 
     /// The early heads-up actually used: a day ahead for all-day reminders, birthdays and anniversaries.
     var earlyMinutes: Int { Reminder.earlyFor(early, allDay: allDay, category: category) }
@@ -80,12 +84,15 @@ struct Reminder: Identifiable, Equatable {
     }
 
     func next(after: Int64 = nowMs()) -> Int64? { Recur.next(self, after: max(after, doneThrough)) }
-    func completed(_ now: Int64 = nowMs()) -> Bool { repeatRule == .none && (doneThrough >= anchor || anchor <= now) }
+    /// One-off reminders that were ticked off are complete. Repeating ones never are.
+    func completed(_ now: Int64 = nowMs()) -> Bool { repeatRule == .none && doneThrough >= anchor }
+    /// A one-off whose time has passed without being ticked off.
+    func overdue(_ now: Int64 = nowMs()) -> Bool { repeatRule == .none && doneThrough < anchor && anchor <= now }
 
     var json: [String: Any] {
         ["id": id, "title": title, "details": details, "category": category.rawValue, "anchor": anchor, "allDay": allDay,
          "repeat": repeatRule.rawValue, "weekdays": weekdays, "pinned": pinned, "doneThrough": doneThrough,
-         "created": created, "updated": updated, "deleted": deleted, "early": early]
+         "created": created, "updated": updated, "deleted": deleted, "early": early, "noteId": noteId, "nag": nag]
     }
 
     init() {}
@@ -102,6 +109,8 @@ struct Reminder: Identifiable, Equatable {
         weekdays = Int(n("weekdays")); pinned = o["pinned"] as? Bool ?? false
         doneThrough = n("doneThrough"); created = n("created"); updated = n("updated"); deleted = o["deleted"] as? Bool ?? false
         early = (o["early"] as? NSNumber)?.intValue ?? -1
+        noteId = o["noteId"] as? String ?? ""
+        nag = (o["nag"] as? NSNumber)?.intValue ?? 0
     }
 }
 
@@ -471,14 +480,19 @@ final class ReminderStore: ObservableObject {
 
 final class ReminderAlerts: NSObject, UNUserNotificationCenterDelegate {
     static let shared = ReminderAlerts()
-    private static let prefix = "rem-"
+    static let prefix = "rem-"
 
     static func setUp() {
         let c = UNUserNotificationCenter.current()
         c.delegate = shared
-        let done = UNNotificationAction(identifier: "done", title: "Done")
-        let snooze = UNNotificationAction(identifier: "snooze", title: "Snooze 10 min")
-        c.setNotificationCategories([UNNotificationCategory(identifier: "reminder", actions: [done, snooze], intentIdentifiers: [])])
+        let actions = [
+            UNNotificationAction(identifier: "done", title: "Done"),
+            UNNotificationAction(identifier: "snooze", title: "Snooze 10 minutes"),
+            UNNotificationAction(identifier: "snooze60", title: "Snooze 1 hour"),
+            UNNotificationAction(identifier: "evening", title: "Remind me this evening"),
+            UNNotificationAction(identifier: "morning", title: "Remind me tomorrow morning"),
+        ]
+        c.setNotificationCategories([UNNotificationCategory(identifier: "reminder", actions: actions, intentIdentifiers: [])])
         c.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in scheduleAll() }
     }
 
@@ -486,10 +500,50 @@ final class ReminderAlerts: NSObject, UNUserNotificationCenterDelegate {
     static func scheduleAll() {
         let c = UNUserNotificationCenter.current()
         let now = nowMs()
-        let active = ReminderStore.shared.live.filter { $0.next(after: now) != nil }
-        let per = max(1, min(8, 60 / max(1, active.count)))
+        let all = ReminderStore.shared.live
+        let active = all.filter { $0.next(after: now) != nil }
+        let per = max(1, min(8, 40 / max(1, active.count)))
         c.getPendingNotificationRequests { pending in
             c.removePendingNotificationRequests(withIdentifiers: pending.map { $0.identifier }.filter { $0.hasPrefix(prefix) })
+            func content(_ r: Reminder, _ t: Int64) -> UNMutableNotificationContent {
+                let content = UNMutableNotificationContent()
+                content.title = r.title.isEmpty ? "Reminder" : r.title
+                var bits = [r.allDay ? "Today" : whenText(t, allDay: false, now: t).components(separatedBy: ", ").last ?? ""]
+                if r.repeatRule != .none { bits.append(Recur.describe(r)) }
+                bits.append(r.category.label)
+                content.body = (r.details.isEmpty ? "" : r.details + "\n") + bits.joined(separator: " · ")
+                content.sound = .default
+                content.categoryIdentifier = "reminder"
+                content.userInfo = ["id": r.id, "at": NSNumber(value: t)]
+                return content
+            }
+            func fireDate(_ r: Reminder, _ t: Int64) -> Date {
+                let d = date(t)
+                return r.allDay ? (Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: d) ?? d) : d
+            }
+            func add(_ id: String, _ content: UNNotificationContent, at d: Date) {
+                let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: d)
+                c.add(UNNotificationRequest(identifier: id, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+            }
+            // Repeat-until-done: a few more alerts after the time, dropped once it is marked done.
+            for r in all where r.nag > 0 {
+                let step = Double(r.nag) * 60
+                let window = Int64(r.nag) * 60_000 * 6
+                guard let t = r.next(after: now - window) else { continue }
+                let start = fireDate(r, t)
+                for k in 1...6 {
+                    let d = start.addingTimeInterval(step * Double(k))
+                    if d > Date() { add("\(prefix)\(r.id)-n\(k)", content(r, t), at: d) }
+                }
+            }
+            // The morning summary for the next three days.
+            for (i, day) in MorningSummary.days(3).enumerated() {
+                if let (title, body) = MorningSummary.text(for: day, reminders: all) {
+                    let s = UNMutableNotificationContent()
+                    s.title = title; s.body = body; s.sound = .default
+                    add("\(prefix)summary-\(i)", s, at: day)
+                }
+            }
             for r in active {
                 var after = now
                 for i in 0..<(r.repeatRule == .none ? 1 : per) {
@@ -541,13 +595,31 @@ final class ReminderAlerts: NSObject, UNUserNotificationCenterDelegate {
         DispatchQueue.main.async {
             switch response.actionIdentifier {
             case "done": ReminderStore.shared.complete(id, occurrence: at)
-            case "snooze":
+            case "snooze", "snooze60", "evening", "morning":
+                let now = Date()
+                let cal = Calendar.current
+                var until: Date
+                switch response.actionIdentifier {
+                case "snooze": until = now.addingTimeInterval(600)
+                case "snooze60": until = now.addingTimeInterval(3600)
+                case "evening":
+                    let six = cal.date(bySettingHour: 18, minute: 0, second: 0, of: now) ?? now
+                    until = six > now.addingTimeInterval(600) ? six : now.addingTimeInterval(3 * 3600)
+                default:
+                    let tomorrow = cal.date(byAdding: .day, value: 1, to: now) ?? now
+                    until = cal.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
+                }
                 let content = response.notification.request.content.mutableCopy() as! UNMutableNotificationContent
-                UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "snooze-\(id)", content: content,
-                                                                             trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false)))
+                let c = UNUserNotificationCenter.current()
+                // Snoozing quiets the repeat-until-done alerts until then.
+                c.removePendingNotificationRequests(withIdentifiers: (1...6).map { "\(Self.prefix)\(id)-n\($0)" })
+                c.add(UNNotificationRequest(identifier: "snooze-\(id)", content: content,
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, until.timeIntervalSinceNow), repeats: false)))
             default:
                 NSApp.activate(ignoringOtherApps: true)
-                RemindersNav.shared.open = true
+                // A reminder made from a note opens that note.
+                if let r = ReminderStore.shared.get(id), !r.noteId.isEmpty { RemindersNav.shared.note = r.noteId }
+                else { RemindersNav.shared.open = true }
             }
             done()
         }
@@ -558,4 +630,52 @@ final class ReminderAlerts: NSObject, UNUserNotificationCenterDelegate {
 final class RemindersNav: ObservableObject {
     static let shared = RemindersNav()
     @Published var open = false
+    /// A note to open, from a reminder.
+    @Published var note: String? = nil
+}
+
+/// One notification each morning with the day's reminders and tomorrow's birthdays.
+enum MorningSummary {
+    static var on: Bool {
+        get { UserDefaults.standard.object(forKey: "summaryOn") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "summaryOn"); ReminderAlerts.scheduleAll() }
+    }
+    static var hour: Int {
+        get { (UserDefaults.standard.object(forKey: "summaryHour") as? Int) ?? 8 }
+        set { UserDefaults.standard.set(newValue, forKey: "summaryHour"); ReminderAlerts.scheduleAll() }
+    }
+
+    /// The next `n` summary times.
+    static func days(_ n: Int) -> [Date] {
+        guard on else { return [] }
+        let cal = Calendar.current
+        var first = cal.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) ?? Date()
+        if first <= Date() { first = cal.date(byAdding: .day, value: 1, to: first) ?? first }
+        return (0..<n).compactMap { cal.date(byAdding: .day, value: $0, to: first) }
+    }
+
+    /// Title and lines for the summary on `day`, or nil when there is nothing to say.
+    static func text(for day: Date, reminders: [Reminder]) -> (String, String)? {
+        let cal = Calendar.current
+        let start = Int64(cal.startOfDay(for: day).timeIntervalSince1970 * 1000)
+        let end = start + 86_400_000
+        let today = reminders.compactMap { r -> (Reminder, Int64)? in
+            guard let t = r.next(after: start - 1), t < end else { return nil }
+            return (r, t)
+        }.sorted { $0.1 < $1.1 }
+        let overdue = reminders.filter { $0.overdue(start) }
+        let tomorrow = reminders.filter { ($0.category == .birthday || $0.category == .anniversary) && ($0.next(after: end - 1).map { $0 < end + 86_400_000 } ?? false) }
+        if today.isEmpty && overdue.isEmpty && tomorrow.isEmpty { return nil }
+        let f = DateFormatter(); f.dateFormat = "h:mm a"
+        var lines = today.map { (r, t) in (r.allDay ? "Today" : f.string(from: Date(timeIntervalSince1970: Double(t) / 1000))) + "  " + (r.title.isEmpty ? "Reminder" : r.title) }
+        if !overdue.isEmpty { lines.append("Overdue: " + overdue.map { $0.title.isEmpty ? "Reminder" : $0.title }.joined(separator: ", ")) }
+        lines += tomorrow.map { "Tomorrow  " + $0.title }
+        let title = today.isEmpty ? "Nothing due today" : (today.count == 1 ? "1 reminder today" : "\(today.count) reminders today")
+        return (title, lines.joined(separator: "\n"))
+    }
+}
+
+/// Whether a note has a reminder still to come (or missed), for the bell on its card.
+func noteHasReminder(_ id: String) -> Bool {
+    ReminderStore.shared.live.contains { $0.noteId == id && ($0.next() != nil || $0.overdue()) }
 }
