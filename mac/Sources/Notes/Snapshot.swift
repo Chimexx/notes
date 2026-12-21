@@ -46,11 +46,11 @@ enum EditorSnapshot {
 
 private struct SnapshotView: View {
     @ObservedObject var actions: EditorActions
-    @State var text: String
+    let text: String
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             FormatToolbar(actions: actions, onImage: {}).padding(.horizontal, 22).padding(.top, 16)
-            MarkdownEditor(text: $text, actions: actions).padding(.horizontal, 40).padding(.top, 8)
+            MarkdownEditor(text: .constant(text), actions: actions).padding(.horizontal, 40).padding(.top, 8)
         }
         .frame(width: 760, height: 980)
         .background(Palette.editorPaper[1])
