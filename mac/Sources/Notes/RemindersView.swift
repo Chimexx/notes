@@ -242,6 +242,7 @@ struct ReminderEditorSheet: View {
     @Local private var weekdays = 0
     @Local private var category: RCategory = .personal
     @Local private var pinned = false
+    @Local private var early = -1
     @Local private var chosen: String? = nil
     @Local private var loaded = false
     @Local private var confirmDelete = false
@@ -252,7 +253,7 @@ struct ReminderEditorSheet: View {
         r.details = details.trimmingCharacters(in: .whitespacesAndNewlines)
         r.anchor = Int64(at.timeIntervalSince1970 * 1000)
         r.allDay = allDay; r.repeatRule = rule; r.weekdays = rule == .weekly ? weekdays : 0
-        r.category = category; r.pinned = pinned
+        r.category = category; r.pinned = pinned; r.early = early
         if r.anchor != initial.anchor || rule != initial.repeatRule { r.doneThrough = 0 }
         return r
     }
@@ -336,6 +337,13 @@ struct ReminderEditorSheet: View {
                 }
 
                 Section {
+                    Picker("Early alert", selection: Binding(
+                        get: { Reminder.earlyFor(early, allDay: allDay, category: category) },
+                        set: { early = $0 })) {
+                        ForEach(Reminder.earlyChoices.filter { !(allDay && $0.0 > 0 && $0.0 < 1440) }, id: \.0) { c in
+                            Text(c.1).tag(c.0)
+                        }
+                    }
                     Picker("Category", selection: $category) {
                         ForEach(RCategory.allCases) { c in
                             Label { Text(c.label) } icon: { Image(systemName: "circle.fill").foregroundStyle(c.color) }.tag(c)
@@ -369,7 +377,7 @@ struct ReminderEditorSheet: View {
             title = initial.title; details = initial.details
             at = initial.anchor > 0 ? Date(timeIntervalSince1970: Double(initial.anchor) / 1000)
                 : Calendar.current.date(bySettingHour: min(23, Calendar.current.component(.hour, from: Date()) + 1), minute: 0, second: 0, of: Date()) ?? Date().addingTimeInterval(3600)
-            allDay = initial.allDay; rule = initial.repeatRule; weekdays = initial.weekdays
+            allDay = initial.allDay; rule = initial.repeatRule; weekdays = initial.weekdays; early = initial.early
             category = initial.category; pinned = initial.pinned
         }
         .alert("Delete this reminder?", isPresented: $confirmDelete) {

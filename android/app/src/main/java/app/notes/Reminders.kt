@@ -68,7 +68,12 @@ data class Reminder(
     val created: Long = System.currentTimeMillis(),
     val updated: Long = System.currentTimeMillis(),
     val deleted: Boolean = false,
+    /** Minutes before the time for an early heads-up; -1 picks it from the kind of reminder. */
+    val early: Int = -1,
 ) {
+    /** The early heads-up actually used: a day ahead for all-day reminders, birthdays and anniversaries. */
+    fun earlyMinutes() = earlyFor(early, allDay, category)
+
     /** The next time this is due after [after] that has not been dealt with, or null if there is none. */
     fun next(after: Long = System.currentTimeMillis()): Long? = Recur.next(this, maxOf(after, doneThrough))
 
@@ -78,14 +83,35 @@ data class Reminder(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("details", details).put("category", category.key)
         .put("anchor", anchor).put("allDay", allDay).put("repeat", repeat.key).put("weekdays", weekdays)
-        .put("pinned", pinned).put("doneThrough", doneThrough).put("created", created).put("updated", updated).put("deleted", deleted)
+        .put("pinned", pinned).put("doneThrough", doneThrough).put("created", created).put("updated", updated).put("deleted", deleted).put("early", early)
 
     companion object {
         fun fromJson(o: JSONObject) = Reminder(
             o.getString("id"), o.optString("title"), o.optString("details"), RCategory.of(o.optString("category")),
             o.optLong("anchor"), o.optBoolean("allDay"), Repeat.of(o.optString("repeat")), o.optInt("weekdays"),
             o.optBoolean("pinned"), o.optLong("doneThrough"), o.optLong("created"), o.optLong("updated"), o.optBoolean("deleted"),
+            early = o.optInt("early", -1),
         )
+
+        fun earlyFor(early: Int, allDay: Boolean, category: RCategory) =
+            if (early >= 0) early else if (allDay || category == RCategory.Birthday || category == RCategory.Anniversary) 1440 else 0
+
+        /** Early alert choices, in minutes, with their labels. */
+        val earlyChoices = listOf(0 to "None", 60 to "1 hour before", 1440 to "1 day before", 4320 to "3 days before", 10080 to "1 week before")
+
+        /** How far off the time is, for the early heads-up: "Tomorrow", "In 3 days, 5:00 PM", "In 1 hour". */
+        fun leadText(minutes: Int, allDay: Boolean, at: Long): String {
+            val time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(at))
+            val days = minutes / 1440
+            val when_ = when {
+                minutes < 1440 -> if (minutes % 60 == 0) "In ${minutes / 60} hour${if (minutes >= 120) "s" else ""}" else "In $minutes minutes"
+                days == 1 -> "Tomorrow"
+                days == 7 -> "Next week"
+                else -> "In $days days"
+            }
+            return if (allDay || minutes < 1440) (if (allDay) when_ else "$when_ · $time") else (if (days == 1) "Tomorrow at $time" else "$when_, $time")
+        }
+
     }
 }
 
@@ -465,6 +491,7 @@ object ReminderAlarms {
     const val FIRE = "app.notes.REMINDER_FIRE"
     const val DONE = "app.notes.REMINDER_DONE"
     const val SNOOZE = "app.notes.REMINDER_SNOOZE"
+    const val EARLY = "app.notes.REMINDER_EARLY"
 
     private fun pending(ctx: Context, id: String, action: String, at: Long, code: Int = id.hashCode()) =
         PendingIntent.getBroadcast(
@@ -492,6 +519,11 @@ object ReminderAlarms {
             val next = if (r.deleted) null else r.next(now)
             if (next == null) am.cancel(pending(ctx, r.id, FIRE, 0))
             else set(ctx, alarmTime(r, next), pending(ctx, r.id, FIRE, next))
+            // The early heads-up, e.g. a day before a birthday.
+            val lead = r.earlyMinutes()
+            val earlyAt = if (next == null || lead <= 0) 0L else alarmTime(r, next) - lead * 60_000L
+            if (earlyAt > now) set(ctx, earlyAt, pending(ctx, r.id, EARLY, next!!, r.id.hashCode() + 5))
+            else am.cancel(pending(ctx, r.id, EARLY, 0, r.id.hashCode() + 5))
         }
     }
 
@@ -511,6 +543,28 @@ object ReminderAlarms {
                 enableVibration(true)
             })
         }
+    }
+
+    /** The heads-up before a reminder: its title, and how far off it is ("Tomorrow"). */
+    fun notifyEarly(ctx: Context, r: Reminder, at: Long) {
+        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        ensureChannel(ctx)
+        val open = PendingIntent.getActivity(
+            ctx, r.id.hashCode() + 6,
+            Intent(ctx, MainActivity::class.java).putExtra("screen", "reminders").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notify_bell)
+            .setColor(r.category.color.toArgb())
+            .setContentTitle(r.title.ifBlank { "Reminder" })
+            .setContentText(Reminder.leadText(r.earlyMinutes(), r.allDay, at))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+        ctx.getSystemService(NotificationManager::class.java).notify(r.id.hashCode() + 7, n)
     }
 
     fun notify(ctx: Context, r: Reminder, at: Long) {
@@ -551,6 +605,11 @@ class ReminderReceiver : BroadcastReceiver() {
         val at = intent.getLongExtra("at", System.currentTimeMillis())
         val nm = ctx.getSystemService(NotificationManager::class.java)
         when (intent.action) {
+            ReminderAlarms.EARLY -> {
+                val r = id?.let { Reminders.get(it) } ?: return
+                if (r.deleted || at <= r.doneThrough) return
+                ReminderAlarms.notifyEarly(ctx, r, at)
+            }
             ReminderAlarms.FIRE -> {
                 val r = id?.let { Reminders.get(it) } ?: return
                 if (at <= r.doneThrough) return

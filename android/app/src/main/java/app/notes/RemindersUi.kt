@@ -355,6 +355,7 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
     var repeat by remember(initial.id) { mutableStateOf(start.repeat) }
     var weekdays by remember(initial.id) { mutableIntStateOf(start.weekdays) }
     var category by remember(initial.id) { mutableStateOf(start.category) }
+    var early by remember(initial.id) { mutableIntStateOf(start.early) }
     var pinned by remember(initial.id) { mutableStateOf(start.pinned) }
     var picker by remember { mutableStateOf("") } // "", "date", "time"
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -376,6 +377,7 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
         id = start.id, title = title.trim(), details = details.trim(), category = category, anchor = at, allDay = allDay,
         repeat = repeat, weekdays = if (repeat == Repeat.Weekly) weekdays else 0, pinned = pinned,
         doneThrough = if (at != start.anchor || repeat != start.repeat) 0 else start.doneThrough, created = start.created,
+        early = early,
     )
     val now = System.currentTimeMillis()
     val next = draft.next(now)
@@ -477,6 +479,15 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
                         contentAlignment = Alignment.Center,
                     ) { Text(l, color = if (on) Color.White else pal.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
                 }
+            }
+        }
+
+        // Early alert: a heads-up before the time, like a day before a birthday.
+        Label("Early alert", pal)
+        val earlyNow = Reminder.earlyFor(early, allDay, category)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(Reminder.earlyChoices.filter { !(allDay && it.first in 1 until 1440) }) { (m, label) ->
+                Chip(label, earlyNow == m, pal, null) { early = m }
             }
         }
 

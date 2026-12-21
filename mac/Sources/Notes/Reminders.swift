@@ -54,6 +54,30 @@ struct Reminder: Identifiable, Equatable {
     var created: Int64 = nowMs()
     var updated: Int64 = nowMs()
     var deleted = false
+    /// Minutes before the time for an early heads-up; -1 picks it from the kind of reminder.
+    var early = -1
+
+    /// The early heads-up actually used: a day ahead for all-day reminders, birthdays and anniversaries.
+    var earlyMinutes: Int { Reminder.earlyFor(early, allDay: allDay, category: category) }
+    static func earlyFor(_ early: Int, allDay: Bool, category: RCategory) -> Int {
+        early >= 0 ? early : ((allDay || category == .birthday || category == .anniversary) ? 1440 : 0)
+    }
+    static let earlyChoices: [(Int, String)] = [(0, "None"), (60, "1 hour before"), (1440, "1 day before"), (4320, "3 days before"), (10080, "1 week before")]
+
+    /// How far off the time is, for the early heads-up: "Tomorrow", "In 3 days, 5:00 PM", "In 1 hour".
+    static func leadText(_ minutes: Int, allDay: Bool, at: Int64) -> String {
+        let f = DateFormatter(); f.dateFormat = "h:mm a"
+        let time = f.string(from: Date(timeIntervalSince1970: Double(at) / 1000))
+        let days = minutes / 1440
+        let when: String
+        if minutes < 1440 { when = minutes % 60 == 0 ? "In \(minutes / 60) hour\(minutes >= 120 ? "s" : "")" : "In \(minutes) minutes" }
+        else if days == 1 { when = "Tomorrow" }
+        else if days == 7 { when = "Next week" }
+        else { when = "In \(days) days" }
+        if allDay { return when }
+        if minutes < 1440 { return when + " · " + time }
+        return days == 1 ? "Tomorrow at " + time : when + ", " + time
+    }
 
     func next(after: Int64 = nowMs()) -> Int64? { Recur.next(self, after: max(after, doneThrough)) }
     func completed(_ now: Int64 = nowMs()) -> Bool { repeatRule == .none && (doneThrough >= anchor || anchor <= now) }
@@ -61,7 +85,7 @@ struct Reminder: Identifiable, Equatable {
     var json: [String: Any] {
         ["id": id, "title": title, "details": details, "category": category.rawValue, "anchor": anchor, "allDay": allDay,
          "repeat": repeatRule.rawValue, "weekdays": weekdays, "pinned": pinned, "doneThrough": doneThrough,
-         "created": created, "updated": updated, "deleted": deleted]
+         "created": created, "updated": updated, "deleted": deleted, "early": early]
     }
 
     init() {}
@@ -77,6 +101,7 @@ struct Reminder: Identifiable, Equatable {
         repeatRule = RepeatRule(rawValue: o["repeat"] as? String ?? "") ?? .none
         weekdays = Int(n("weekdays")); pinned = o["pinned"] as? Bool ?? false
         doneThrough = n("doneThrough"); created = n("created"); updated = n("updated"); deleted = o["deleted"] as? Bool ?? false
+        early = (o["early"] as? NSNumber)?.intValue ?? -1
     }
 }
 
@@ -485,6 +510,19 @@ final class ReminderAlerts: NSObject, UNUserNotificationCenterDelegate {
                     let req = UNNotificationRequest(identifier: "\(prefix)\(r.id)-\(i)", content: content,
                                                     trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
                     c.add(req)
+                    // The early heads-up, e.g. a day before a birthday.
+                    let lead = r.earlyMinutes
+                    let early = fire.addingTimeInterval(-Double(lead) * 60)
+                    if lead > 0 && early > Date() {
+                        let heads = UNMutableNotificationContent()
+                        heads.title = content.title
+                        heads.body = Reminder.leadText(lead, allDay: r.allDay, at: t)
+                        heads.sound = .default
+                        heads.userInfo = ["id": r.id, "at": NSNumber(value: t)]
+                        let ec = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: early)
+                        c.add(UNNotificationRequest(identifier: "\(prefix)\(r.id)-e\(i)", content: heads,
+                                                    trigger: UNCalendarNotificationTrigger(dateMatching: ec, repeats: false)))
+                    }
                 }
             }
         }
