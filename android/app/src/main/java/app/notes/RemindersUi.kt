@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -86,7 +87,7 @@ import java.util.Locale
 // ---------- the Reminders screen ----------
 
 @Composable
-fun RemindersScreen(onBack: () -> Unit) {
+fun RemindersScreen(onOpenNote: (String) -> Unit = {}, onBack: () -> Unit) {
     val pal = LocalPal.current
     val ctx = LocalContext.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -111,6 +112,15 @@ fun RemindersScreen(onBack: () -> Unit) {
         }
     }
 
+    // Birthdays and yearly events from the phone's calendars.
+    var finds by remember { mutableStateOf<List<CalendarFind>?>(null) }
+    val askCalendar = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) finds = CalendarImport.find(ctx) else toast = "Calendar access is needed to import birthdays"
+    }
+    fun importCalendar() {
+        if (CalendarImport.allowed(ctx)) finds = CalendarImport.find(ctx) else askCalendar.launch(Manifest.permission.READ_CALENDAR)
+    }
+
     BackHandler(onBack = onBack)
     val live = Reminders.live
     val upcoming = live.filter { !it.completed(now) }
@@ -125,6 +135,7 @@ fun RemindersScreen(onBack: () -> Unit) {
             item {
                 Box(Modifier.fillMaxWidth().height(maxOf(190.dp, (LocalConfiguration.current.screenHeightDp * 0.26f).dp))) {
                     Box(Modifier.padding(top = 8.dp)) { IconBtn(G.Back, pal.text, onClick = onBack) }
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 8.dp)) { IconBtn(G.Cal, pal.text) { importCalendar() } }
                     Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("Reminders", color = pal.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                         Text(
@@ -155,26 +166,32 @@ fun RemindersScreen(onBack: () -> Unit) {
                     )
                     Text(
                         if (tab == 0) "Tap + and type something like\n“Call mum tomorrow at 5pm” or “Ada’s birthday 12 March”."
-                        else "Reminders whose time has passed, or that you tick off, show here.",
+                        else "Reminders you tick off show here.",
                         color = pal.muted, fontSize = 14.sp, textAlign = TextAlign.Center, lineHeight = 20.sp, modifier = Modifier.padding(top = 6.dp),
                     )
                 }
             }
             if (tab == 0) {
-                val pinned = shown.filter { it.pinned }.sortedBy { it.next(now) ?: Long.MAX_VALUE }
-                val rest = shown.filter { !it.pinned }.sortedBy { it.next(now) ?: Long.MAX_VALUE }
+                // Missed one-offs stay at the top until they are ticked off.
+                val late = shown.filter { it.overdue(now) }.sortedByDescending { it.anchor }
+                if (late.isNotEmpty()) {
+                    item(key = "gOverdue") { GroupTitle("Overdue", pal, pal.danger) }
+                    items(late, key = { "o" + it.id }) { r -> ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r }, onNote = onOpenNote) }
+                }
+                val pinned = shown.filter { it.pinned && !it.overdue(now) }.sortedBy { it.next(now) ?: Long.MAX_VALUE }
+                val rest = shown.filter { !it.pinned && !it.overdue(now) }.sortedBy { it.next(now) ?: Long.MAX_VALUE }
                 if (pinned.isNotEmpty()) {
                     item { GroupTitle("Pinned", pal) }
-                    items(pinned, key = { "p" + it.id }) { r -> ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r }) }
+                    items(pinned, key = { "p" + it.id }) { r -> ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r }, onNote = onOpenNote) }
                 }
                 rest.groupBy { bucket(it.next(now) ?: 0, now) }.forEach { (name, list) ->
                     item(key = "g$name") { GroupTitle(name, pal) }
-                    items(list, key = { it.id }) { r -> ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r }) }
+                    items(list, key = { it.id }) { r -> ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r }, onNote = onOpenNote) }
                 }
             } else {
                 if (shown.isNotEmpty()) item { Spacer(Modifier.height(10.dp)) }
                 items(shown.sortedByDescending { maxOf(it.anchor, it.doneThrough) }, key = { it.id }) { r ->
-                    ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r })
+                    ReminderRow(r, now, pal, onOpen = { isNew = false; editing = r }, onNote = onOpenNote)
                 }
                 // A quiet action after the list, out of the way of the reminders themselves.
                 if (shown.isNotEmpty()) item {
@@ -218,6 +235,12 @@ fun RemindersScreen(onBack: () -> Unit) {
             )
         }
     }
+    finds?.let { list ->
+        CalendarImportSheet(pal, list) { n ->
+            finds = null
+            if (n > 0) { ensureNotify(); toast = if (n == 1) "1 reminder added" else "$n reminders added" }
+        }
+    }
     if (askClear) GlassSheet(pal, onDismiss = { askClear = false }) {
         SheetTitle("Clear completed reminders?", pal)
         Text("They are removed from all your devices.", color = pal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 18.dp))
@@ -241,8 +264,8 @@ private fun bucket(at: Long, now: Long): String {
 }
 
 @Composable
-private fun GroupTitle(text: String, pal: Pal) {
-    Text(text, color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp))
+private fun GroupTitle(text: String, pal: Pal, color: Color = pal.text) {
+    Text(text, color = color, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp, top = 18.dp, bottom = 8.dp))
 }
 
 @Composable
@@ -280,8 +303,9 @@ fun Chip(text: String, on: Boolean, pal: Pal, dot: Color?, onClick: () -> Unit) 
 }
 
 @Composable
-private fun ReminderRow(r: Reminder, now: Long, pal: Pal, onOpen: () -> Unit) {
+private fun ReminderRow(r: Reminder, now: Long, pal: Pal, onOpen: () -> Unit, onNote: (String) -> Unit = {}) {
     val completed = r.completed(now)
+    val late = r.overdue(now)
     val next = r.next(now)
     val src = remember { MutableInteractionSource() }
     var ticking by remember(r.id, r.doneThrough) { mutableStateOf(false) }
@@ -312,8 +336,8 @@ private fun ReminderRow(r: Reminder, now: Long, pal: Pal, onOpen: () -> Unit) {
                 maxLines = 2, overflow = TextOverflow.Ellipsis, textDecoration = if (completed) TextDecoration.LineThrough else null,
             )
             Text(
-                whenText(next ?: r.anchor, r.allDay, now), fontSize = 14.sp, modifier = Modifier.padding(top = 3.dp),
-                color = if (!completed && next != null && next - now < 60 * 60_000L) NotesBlue else pal.muted,
+                (if (late) "Overdue · " else "") + whenText(next ?: r.anchor, r.allDay, now), fontSize = 14.sp, modifier = Modifier.padding(top = 3.dp),
+                color = if (late) pal.danger else if (!completed && next != null && next - now < 60 * 60_000L) NotesBlue else pal.muted,
             )
             Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
@@ -322,6 +346,17 @@ private fun ReminderRow(r: Reminder, now: Long, pal: Pal, onOpen: () -> Unit) {
                 ) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(r.category.color))
                     Text(r.category.label, color = pal.text, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+                // A reminder made from a note links back to it.
+                val note = if (r.noteId.isEmpty()) null else Store.get(r.noteId)?.takeIf { it.trashedAt == null }
+                if (note != null) Row(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(NotesBlue.copy(alpha = 0.14f))
+                        .clickable { onNote(note.id) }.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Glyph(G.Note, NotesBlue, 12.dp, false)
+                    Text(note.title.ifBlank { "Note" }, color = NotesBlue, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 120.dp))
                 }
                 if (r.repeat != Repeat.None) Row(
                     Modifier.clip(RoundedCornerShape(10.dp)).background(pal.btnSoft).padding(horizontal = 8.dp, vertical = 3.dp),
@@ -356,6 +391,7 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
     var weekdays by remember(initial.id) { mutableIntStateOf(start.weekdays) }
     var category by remember(initial.id) { mutableStateOf(start.category) }
     var early by remember(initial.id) { mutableIntStateOf(start.early) }
+    var nag by remember(initial.id) { mutableIntStateOf(start.nag) }
     var pinned by remember(initial.id) { mutableStateOf(start.pinned) }
     var picker by remember { mutableStateOf("") } // "", "date", "time"
     var chosen by remember { mutableStateOf<String?>(null) }
@@ -377,7 +413,7 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
         id = start.id, title = title.trim(), details = details.trim(), category = category, anchor = at, allDay = allDay,
         repeat = repeat, weekdays = if (repeat == Repeat.Weekly) weekdays else 0, pinned = pinned,
         doneThrough = if (at != start.anchor || repeat != start.repeat) 0 else start.doneThrough, created = start.created,
-        early = early,
+        early = early, noteId = start.noteId, nag = nag,
     )
     val now = System.currentTimeMillis()
     val next = draft.next(now)
@@ -446,7 +482,7 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("All day", color = pal.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
-                Switch(allDay, pal) { allDay = it; if (it && picker == "time") picker = "" }
+                ToggleSwitch(allDay, pal) { allDay = it; if (it && picker == "time") picker = "" }
             }
             AnimatedContent(picker, label = "picker", transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }) { p ->
                 when (p) {
@@ -488,6 +524,14 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(Reminder.earlyChoices.filter { !(allDay && it.first in 1 until 1440) }) { (m, label) ->
                 Chip(label, earlyNow == m, pal, null) { early = m }
+            }
+        }
+
+        // Repeat until done: for bills and medicine, it keeps ringing until it is ticked off.
+        Label("Keep reminding until done", pal)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf(0 to "Off", 15 to "Every 15 min", 30 to "Every 30 min", 60 to "Every hour")) { (m, label) ->
+                Chip(label, nag == m, pal, null) { nag = m }
             }
         }
 
@@ -543,7 +587,7 @@ private fun PickButton(g: G, text: String, on: Boolean, pal: Pal, onClick: () ->
 }
 
 @Composable
-private fun Switch(on: Boolean, pal: Pal, onChange: (Boolean) -> Unit) {
+fun ToggleSwitch(on: Boolean, pal: Pal, onChange: (Boolean) -> Unit) {
     val x by animateDpAsState(if (on) 20.dp else 0.dp, tween(180), label = "sw")
     val bg by animateColorAsState(if (on) NotesBlue else pal.muted.copy(alpha = 0.4f), tween(180), label = "swbg")
     Box(

@@ -70,6 +70,10 @@ data class Reminder(
     val deleted: Boolean = false,
     /** Minutes before the time for an early heads-up; -1 picks it from the kind of reminder. */
     val early: Int = -1,
+    /** The note this reminder is about, if any; its notification opens that note. */
+    val noteId: String = "",
+    /** Minutes between repeat alerts until it is marked done; 0 rings once. */
+    val nag: Int = 0,
 ) {
     /** The early heads-up actually used: a day ahead for all-day reminders, birthdays and anniversaries. */
     fun earlyMinutes() = earlyFor(early, allDay, category)
@@ -78,19 +82,23 @@ data class Reminder(
     fun next(after: Long = System.currentTimeMillis()): Long? = Recur.next(this, maxOf(after, doneThrough))
 
     /** One-off reminders whose time has passed, or that were ticked off, are complete. Repeating ones never are. */
-    fun completed(now: Long = System.currentTimeMillis()) = repeat == Repeat.None && (doneThrough >= anchor || anchor <= now)
+    /** One-off reminders that were ticked off are complete. Repeating ones never are. */
+    fun completed(@Suppress("UNUSED_PARAMETER") now: Long = System.currentTimeMillis()) = repeat == Repeat.None && doneThrough >= anchor
+
+    /** A one-off whose time has passed without being ticked off. */
+    fun overdue(now: Long = System.currentTimeMillis()) = repeat == Repeat.None && doneThrough < anchor && anchor <= now
 
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("title", title).put("details", details).put("category", category.key)
         .put("anchor", anchor).put("allDay", allDay).put("repeat", repeat.key).put("weekdays", weekdays)
-        .put("pinned", pinned).put("doneThrough", doneThrough).put("created", created).put("updated", updated).put("deleted", deleted).put("early", early)
+        .put("pinned", pinned).put("doneThrough", doneThrough).put("created", created).put("updated", updated).put("deleted", deleted).put("early", early).put("noteId", noteId).put("nag", nag)
 
     companion object {
         fun fromJson(o: JSONObject) = Reminder(
             o.getString("id"), o.optString("title"), o.optString("details"), RCategory.of(o.optString("category")),
             o.optLong("anchor"), o.optBoolean("allDay"), Repeat.of(o.optString("repeat")), o.optInt("weekdays"),
             o.optBoolean("pinned"), o.optLong("doneThrough"), o.optLong("created"), o.optLong("updated"), o.optBoolean("deleted"),
-            early = o.optInt("early", -1),
+            early = o.optInt("early", -1), noteId = o.optString("noteId"), nag = o.optInt("nag"),
         )
 
         fun earlyFor(early: Int, allDay: Boolean, category: RCategory) =
@@ -492,6 +500,9 @@ object ReminderAlarms {
     const val DONE = "app.notes.REMINDER_DONE"
     const val SNOOZE = "app.notes.REMINDER_SNOOZE"
     const val EARLY = "app.notes.REMINDER_EARLY"
+    const val NAG = "app.notes.REMINDER_NAG"
+    const val SUMMARY = "app.notes.REMINDER_SUMMARY"
+    private const val SUMMARY_CODE = 777_000
 
     private fun pending(ctx: Context, id: String, action: String, at: Long, code: Int = id.hashCode()) =
         PendingIntent.getBroadcast(
@@ -525,14 +536,46 @@ object ReminderAlarms {
             if (earlyAt > now) set(ctx, earlyAt, pending(ctx, r.id, EARLY, next!!, r.id.hashCode() + 5))
             else am.cancel(pending(ctx, r.id, EARLY, 0, r.id.hashCode() + 5))
         }
+        // The morning summary.
+        val summaryPi = android.app.PendingIntent.getBroadcast(
+            ctx, SUMMARY_CODE, Intent(ctx, ReminderReceiver::class.java).setAction(SUMMARY),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val morning = MorningSummary.nextAt(ctx, now)
+        if (morning != null) set(ctx, morning, summaryPi) else am.cancel(summaryPi)
     }
 
     /** All-day reminders ring at 9 am on the day. */
     fun alarmTime(r: Reminder, occurrence: Long): Long =
         if (!r.allDay) occurrence else Calendar.getInstance().apply { timeInMillis = occurrence; set(Calendar.HOUR_OF_DAY, 9); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
 
-    fun snooze(ctx: Context, id: String, at: Long, minutes: Int = 10) {
-        set(ctx, System.currentTimeMillis() + minutes * 60_000L, pending(ctx, id, FIRE, at, id.hashCode() + 1))
+    fun snooze(ctx: Context, id: String, at: Long, minutes: Int = 10) = snoozeUntil(ctx, id, at, System.currentTimeMillis() + minutes * 60_000L)
+
+    /** Rings again at [until]; any repeat-until-done alerts wait for that. */
+    fun snoozeUntil(ctx: Context, id: String, at: Long, until: Long) {
+        ctx.getSystemService(AlarmManager::class.java).cancel(pending(ctx, id, NAG, at, id.hashCode() + 8))
+        set(ctx, until, pending(ctx, id, FIRE, at, id.hashCode() + 1))
+    }
+
+    /** For repeat-until-done reminders: rings again after the reminder's interval unless it is done by then. */
+    fun scheduleNag(ctx: Context, r: Reminder, at: Long, count: Int) {
+        if (r.nag <= 0 || count > 24) return
+        val pi = PendingIntent.getBroadcast(
+            ctx, r.id.hashCode() + 8,
+            Intent(ctx, ReminderReceiver::class.java).setAction(NAG).putExtra("id", r.id).putExtra("at", at).putExtra("count", count),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        set(ctx, System.currentTimeMillis() + r.nag * 60_000L, pi)
+    }
+
+    /** Opens the reminder's note when it has one, otherwise the Reminders screen. */
+    private fun openIntent(ctx: Context, r: Reminder, code: Int): PendingIntent {
+        val screen = if (r.noteId.isNotEmpty() && Store.get(r.noteId) != null) "note:${r.noteId}" else "reminders"
+        return PendingIntent.getActivity(
+            ctx, code,
+            Intent(ctx, MainActivity::class.java).putExtra("screen", screen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     fun ensureChannel(ctx: Context) {
@@ -549,11 +592,7 @@ object ReminderAlarms {
     fun notifyEarly(ctx: Context, r: Reminder, at: Long) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannel(ctx)
-        val open = PendingIntent.getActivity(
-            ctx, r.id.hashCode() + 6,
-            Intent(ctx, MainActivity::class.java).putExtra("screen", "reminders").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val open = openIntent(ctx, r, r.id.hashCode() + 6)
         val n = NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify_bell)
             .setColor(r.category.color.toArgb())
@@ -570,9 +609,10 @@ object ReminderAlarms {
     fun notify(ctx: Context, r: Reminder, at: Long) {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         ensureChannel(ctx)
-        val open = PendingIntent.getActivity(
-            ctx, r.id.hashCode() + 2,
-            Intent(ctx, MainActivity::class.java).putExtra("screen", "reminders").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        val open = openIntent(ctx, r, r.id.hashCode() + 2)
+        val later = PendingIntent.getActivity(
+            ctx, r.id.hashCode() + 9,
+            Intent(ctx, SnoozeActivity::class.java).putExtra("id", r.id).putExtra("at", at).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val sub = buildList {
@@ -592,7 +632,8 @@ object ReminderAlarms {
             .setAutoCancel(true)
             .setContentIntent(open)
             .addAction(0, "Done", pending(ctx, r.id, DONE, at, r.id.hashCode() + 3))
-            .addAction(0, "Snooze 10 min", pending(ctx, r.id, SNOOZE, at, r.id.hashCode() + 4))
+            .addAction(0, "10 min", pending(ctx, r.id, SNOOZE, at, r.id.hashCode() + 4))
+            .addAction(0, "Later\u2026", later)
             .build()
         ctx.getSystemService(NotificationManager::class.java).notify(r.id.hashCode(), n)
     }
@@ -614,9 +655,20 @@ class ReminderReceiver : BroadcastReceiver() {
                 val r = id?.let { Reminders.get(it) } ?: return
                 if (at <= r.doneThrough) return
                 ReminderAlarms.notify(ctx, r, at)
+                ReminderAlarms.scheduleNag(ctx, r, at, 1)
                 // Repeating reminders move straight on to their next time.
                 ReminderAlarms.scheduleAll(ctx)
                 RemindersWidget.refresh(ctx)
+            }
+            ReminderAlarms.NAG -> {
+                val r = id?.let { Reminders.get(it) } ?: return
+                if (r.deleted || at <= r.doneThrough) return
+                ReminderAlarms.notify(ctx, r, at)
+                ReminderAlarms.scheduleNag(ctx, r, at, intent.getIntExtra("count", 1) + 1)
+            }
+            ReminderAlarms.SUMMARY -> {
+                MorningSummary.post(ctx)
+                ReminderAlarms.scheduleAll(ctx)
             }
             ReminderAlarms.DONE -> {
                 id ?: return

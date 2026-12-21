@@ -928,6 +928,8 @@ fun NoteTile(
     val dens = density.density
     val hasFold = true   // every note has its folded corner; labelled notes colour it
     val locked = Gate.isLocked(n)
+    // A bell shows on notes with a reminder still to come (or missed).
+    val hasReminder = Reminders.live.any { it.noteId == n.id && (it.next() != null || it.overdue()) }
 
     // Entrance: rise 8 dp, scale up from 97%, fade in from 50%, staggered by position.
     var shown by remember(stamp, n.id) { mutableStateOf(false) }
@@ -997,6 +999,7 @@ fun NoteTile(
         Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(dateText, color = pal.muted, fontSize = 13.sp)
             if (n.favorite) Glyph(G.Star, Gold, 13.dp, false, filled = true)
+            if (hasReminder) Glyph(G.Bell, NotesBlue, 13.dp, false)
         }
     }
 
@@ -1011,6 +1014,7 @@ fun NoteTile(
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(dateText, color = pal.muted, fontSize = 12.sp)
                 if (n.favorite) Glyph(G.Star, Gold, 13.dp, false, filled = true)
+                if (hasReminder) Glyph(G.Bell, NotesBlue, 13.dp, false)
             }
         }
         ViewMode.List -> Column(root) {

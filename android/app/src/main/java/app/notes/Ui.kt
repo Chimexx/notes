@@ -33,7 +33,9 @@ fun NotesApp() {
     }
 
     // A notification or widget can ask for a particular screen.
-    LaunchedEffect(Nav.pending) { Nav.pending?.let { screen = it; Nav.pending = null } }
+    LaunchedEffect(Nav.pending) {
+        Nav.pending?.let { p -> Nav.pending = null; if (p.startsWith("note:")) open(p.removePrefix("note:")) else screen = p }
+    }
 
     BackHandler(enabled = screen != "home") { screen = "home" }
     when {
@@ -49,7 +51,7 @@ fun NotesApp() {
         }
         screen == "search" -> SearchScreen(onBack = { screen = "home" }, onOpen = { open(it) })
         screen == "trash" -> TrashScreen { screen = "home" }
-        screen == "reminders" -> RemindersScreen { screen = "home" }
+        screen == "reminders" -> RemindersScreen(onOpenNote = { open(it) }) { screen = "home" }
         screen == "settings" -> SettingsScreen { screen = "home" }
         else -> Home(
             onOpen = { open(it) },

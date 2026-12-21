@@ -130,6 +130,10 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     }
     var toast by remember(id) { mutableStateOf("") }
     var confirmDelete by remember(id) { mutableStateOf(false) }
+    var remind by remember(id) { mutableStateOf<Reminder?>(null) }
+    val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
     val exportScope = androidx.compose.runtime.rememberCoroutineScope()
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
@@ -310,6 +314,11 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                                 else -> {
                                     PopupItem("Label and paper color") { popup = "colors" }
                                     PopupItem("Move to folder") { popup = "notebook" }
+                                    PopupItem("Remind me") {
+                                        popup = ""; save()
+                                        val first = body.text.lineSequence().map { plainPreview(it).trim() }.firstOrNull { it.isNotEmpty() } ?: ""
+                                        remind = Reminder(title = live.title.ifBlank { first.take(60) }, noteId = id)
+                                    }
                                     PopupItem("Version history") { popup = ""; save(); onHistory(id) }
                                     PopupItem(if (live.tags.isBlank()) "Add tags" else "Edit tags") { popup = "tags" }
                                     if (remember(body.text) { body.text.contains(Regex("(?m)^\\s*[-*] \\[[ xX]\\] ")) }) {
@@ -331,6 +340,21 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+        remind?.let { r ->
+            val rp = if (dark) appPal else LightPal
+            GlassSheet(rp, onDismiss = { remind = null }) {
+                ReminderEditor(
+                    rp, r, isNew = true,
+                    onSave = { saved ->
+                        Reminders.save(saved); remind = null
+                        if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(Sync.appCtx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        toast = "Reminder set for " + whenText(saved.next() ?: saved.anchor, saved.allDay)
+                    },
+                    onDelete = { remind = null },
+                    onCancel = { remind = null },
+                )
             }
         }
         if (confirmDelete) GlassSheet(LightPal, onDismiss = { confirmDelete = false }) {

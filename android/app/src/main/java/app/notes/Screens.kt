@@ -313,6 +313,23 @@ fun SettingsScreen(onBack: () -> Unit) {
                     SmallPill("Export", pal) { Gate.require("Export all notes") { exporter.launch(null) } }
                 }
             }
+            Text("Reminders", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
+            Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(pal.card).padding(horizontal = 16.dp, vertical = 6.dp)) {
+                remember { MorningSummary.init(context) }
+                SettingRow(G.Bell, "Morning summary", "Today's reminders and tomorrow's birthdays, each morning", pal) {
+                    ToggleSwitch(MorningSummary.on, pal) { MorningSummary.set(context, on = it) }
+                }
+                if (MorningSummary.on) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(6, 7, 8, 9, 10).forEach { h ->
+                        val on = MorningSummary.hour == h
+                        Box(
+                            Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) NotesBlue else pal.btn)
+                                .clickable { MorningSummary.set(context, hour = h) }.padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) { Text("$h AM", color = if (on) Color.White else pal.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                }
+            }
             Text("Appearance", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
             Row(
                 Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(pal.card).padding(16.dp),
