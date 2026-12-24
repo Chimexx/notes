@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -72,7 +73,7 @@ class ScreenShots {
     @Test fun settings() = shot(false) { SettingsScreen {} }
     @Test fun media() = shot(false) {
         Box(Modifier.fillMaxSize().background(PaperColors[0]).padding(20.dp)) {
-            MarkdownBody(TextFieldValue(Store.get("n2")!!.body), { _, _ -> }, Modifier, "", media = MediaHost("n2", false) {})
+            MarkdownBody(TextFieldValue(Store.get("n2")!!.body), { _, _ -> }, Modifier.fillMaxWidth(), "", media = MediaHost("n2", false) {})
         }
     }
     @Test fun datePicker() = shot(false) { p -> Column(Modifier.padding(16.dp)) { CalendarPicker(now + 3 * 86_400_000L, p) { _, _, _ -> }; TimePicker(now, p) { _, _ -> } } }

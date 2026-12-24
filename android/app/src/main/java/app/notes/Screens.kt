@@ -320,7 +320,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SettingRow(G.Down, "Import files", "Single .md or .txt files", pal) {
                     SmallPill("Choose", pal) { importer.launch(arrayOf("text/markdown", "text/plain", "text/*", "application/octet-stream")) }
                 }
-                SettingRow(G.Up, "Export all notes", "A folder of Markdown files with pictures, files, tags and dates. Opens in Obsidian and similar apps. Locked notes are included and readable.", pal) {
+                SettingRow(G.Up, "Export all notes", "A Markdown folder that opens in Obsidian. Locked notes are included, unlocked.", pal) {
                     SmallPill("Export", pal) { Gate.require("Export all notes") { exporter.launch(null) } }
                 }
             }

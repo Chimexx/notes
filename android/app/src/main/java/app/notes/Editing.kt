@@ -189,8 +189,11 @@ fun MarkdownBody(
                     shown.forEachIndexed { i, (md, a, image) ->
                         val nth = seen.merge(md.url, 1, Int::plus)!!
                         androidx.compose.runtime.key(md.url, nth) {
-                            val top = lay.getLineTop(lay.getLineForOffset(md.line.start))
-                            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, top.toInt()) }.fillMaxWidth().requiredHeight(heights[i])) { MediaItem(md, a, image, media, ink, widthPx) }
+                            // Read while placing, so a card always sits where this frame's text left room for it.
+                            Box(Modifier.offset {
+                                val t = layout ?: lay
+                                androidx.compose.ui.unit.IntOffset(0, t.getLineTop(t.getLineForOffset(md.line.start.coerceAtMost(t.layoutInput.text.length))).toInt())
+                            }.fillMaxWidth().requiredHeight(heights[i])) { MediaItem(md, a, image, media, ink, widthPx) }
                         }
                     }
                 }
