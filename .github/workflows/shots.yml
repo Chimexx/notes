@@ -16,7 +16,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
       - name: Render
-        run: gradle :app:recordPaparazziDebug -Pshots --no-daemon --stacktrace 2>&1 | tail -60
+        run: |
+          set -o pipefail
+          gradle :app:recordPaparazziDebug -Pshots --no-daemon > build.log 2>&1 || { grep -E "^e: |FAILED|Error|expected|What went wrong" -A2 build.log | head -80; python3 -c "import glob,re;[print(re.sub(r'\s+at .*','',m)[:600]) for f in glob.glob('app/build/test-results/**/*.xml',recursive=True) for m in re.findall(r'<failure message=\"(.*?)\"',open(f).read(),re.S)]"; exit 1; }
+          tail -5 build.log
       - name: Publish screenshots to the shots-android branch
         run: |
           mkdir -p /tmp/shots && cp app/src/test/snapshots/images/*.png /tmp/shots/ || true

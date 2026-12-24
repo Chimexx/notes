@@ -43,7 +43,7 @@ class RulesTest {
     }
     @Test fun pads() {
         val t = "|a|bb|\n|-|-|\n|ccc|d|"
-        assertEquals(mapOf(1 to 2, 17 to 1), tablePads(t, parseMd(t)))
+        assertEquals(mapOf(1 to 2, 18 to 1), tablePads(t, parseMd(t)))
     }
     @Test fun pages() {
         val html = "<title>x</title><meta property=\"og:title\" content=\"Tom &amp; Jerry&#39;s\"><meta content='https://a.com/p.jpg' property='og:image'>"
