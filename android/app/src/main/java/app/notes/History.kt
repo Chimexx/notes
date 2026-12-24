@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.haze
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -75,8 +76,9 @@ fun HistoryScreen(id: String, onBack: () -> Unit) {
     val older = versions.getOrNull(sel + 1)
     val (added, removed) = if (cur != null) lineChanges(older?.body ?: "", cur.body) else (emptyList<String>() to emptyList())
 
+    val haze = remember { dev.chrisbanes.haze.HazeState() }
     Box(Modifier.fillMaxSize().background(paper)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().haze(haze).background(paper).statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(G.Back, CardInk, onClick = onBack)
                 Text(note?.title?.ifBlank { "Untitled" } ?: "Untitled", color = CardInk, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -100,7 +102,7 @@ fun HistoryScreen(id: String, onBack: () -> Unit) {
         }
         Column(
             Modifier.align(Alignment.BottomCenter).padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding()
-                .fillMaxWidth().glass(RoundedCornerShape(34.dp), pg).padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 14.dp),
+                .fillMaxWidth().frosted(RoundedCornerShape(34.dp), pg, haze, base = paper, fill = pg.glassMenu).padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 14.dp),
         ) {
             Text("Version history", color = CardInk, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp))
             Text("Kept for 30 days on both devices", color = HistMuted, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp))

@@ -71,7 +71,6 @@ class SnoozeActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         ThemeState.init(this); Reminders.init(this)
-        blurBehind(radius = 100)
         val id = intent.getStringExtra("id") ?: run { finish(); return }
         val at = intent.getLongExtra("at", System.currentTimeMillis())
         val title = Reminders.get(id)?.title ?: "Reminder"
@@ -86,6 +85,7 @@ class SnoozeActivity : ComponentActivity() {
                 }
             }
         }
+        blurBehind()
     }
 }
 
@@ -93,10 +93,10 @@ class SnoozeActivity : ComponentActivity() {
 private fun SnoozeSheet(title: String, onPick: (Long?) -> Unit) {
     val pal = LocalPal.current
     BackHandler { onPick(null) }
-    Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onPick(null) }) {
+    Box(Modifier.fillMaxSize().background(Backdrop.scrim()).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onPick(null) }) {
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding()
-                .glass(RoundedCornerShape(24.dp), pal, fill = if (pal.dark) Color(0xD9161A21) else Color(0xD9FFFFFF))
+                .glass(RoundedCornerShape(24.dp), pal, fill = Backdrop.panel(pal))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(20.dp),
         ) {
@@ -267,7 +267,7 @@ object CalendarImport {
 fun CalendarImportSheet(pal: Pal, finds: List<CalendarFind>, onDone: (Int) -> Unit) {
     var picked by remember { mutableStateOf(finds.map { it.key }.toSet()) }
     val fmt = SimpleDateFormat("d MMMM", Locale.getDefault())
-    GlassSheet(pal, onDismiss = { onDone(-1) }) {
+    GlassSheet(pal, onDismiss = { onDone(-1) }, scroll = false) {
         SheetTitle("Import from calendar", pal)
         if (finds.isEmpty()) {
             Text("No new birthdays or yearly events were found in this phone's calendars.", color = pal.muted, fontSize = 15.sp, modifier = Modifier.padding(bottom = 18.dp))

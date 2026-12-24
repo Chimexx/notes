@@ -12,6 +12,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,15 +51,15 @@ fun Modifier.glass(shape: Shape, pal: Pal, fill: Color = pal.glass, elevation: D
         .background(fill, shape)
         .border(1.dp, pal.glassBorder, shape)
 
-/** Like [glass], but the panel blurs whatever scrolls underneath it. */
-fun Modifier.frosted(shape: Shape, pal: Pal, haze: dev.chrisbanes.haze.HazeState, elevation: Dp = 14.dp): Modifier =
+/** Like [glass], but the panel blurs whatever scrolls underneath it. [base] is the colour of the page below. */
+fun Modifier.frosted(shape: Shape, pal: Pal, haze: dev.chrisbanes.haze.HazeState, elevation: Dp = 14.dp, base: Color = pal.screen, fill: Color = pal.glass): Modifier =
     this.shadow(elevation, shape, ambientColor = pal.shadow, spotColor = pal.shadow)
         .clip(shape)
         .hazeChild(
             state = haze,
             style = dev.chrisbanes.haze.HazeStyle(
-                backgroundColor = pal.screen,
-                tints = listOf(dev.chrisbanes.haze.HazeTint(pal.glass.copy(alpha = pal.glass.alpha * 0.75f))),
+                backgroundColor = base,
+                tints = listOf(dev.chrisbanes.haze.HazeTint(fill.copy(alpha = fill.alpha * 0.75f))),
                 blurRadius = 22.dp,
                 noiseFactor = 0f,
             ),
@@ -91,7 +105,39 @@ object Overlay {
     val blurState = androidx.compose.runtime.mutableIntStateOf(0)
     /** How many of the blurring layers want only a light blur. */
     val softState = androidx.compose.runtime.mutableIntStateOf(0)
+    /** The layers that are open and want a blur behind them, by id. */
+    val open = androidx.compose.runtime.mutableStateMapOf<Int, Boolean>()
     var nextId = 0
+}
+
+/** Draws the layers, newest on top. A sheet opened from a menu blurs that menu too, not just the app below. */
+@Composable
+fun OverlayHost() {
+    val top = Overlay.open.keys.maxOrNull() ?: -1
+    Overlay.layers.keys.sorted().forEach { id ->
+        androidx.compose.runtime.key(id) {
+            val r by androidx.compose.animation.core.animateDpAsState(if (id < top) 24.dp else 0.dp, tween(240), label = "layerBlur")
+            Box(Modifier.fillMaxSize().blur(r)) { Overlay.layers[id]?.invoke() }
+        }
+    }
+}
+
+/**
+ * The card behind every small menu. It starts at [min] wide, grows to fit its longest line, and stops short of the
+ * screen edges, where long lines wrap instead. Too tall for [maxHeight], it scrolls below the fixed [header].
+ */
+@Composable
+fun PopupCard(pal: Pal, min: Dp, maxHeight: Dp, padding: PaddingValues, header: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    val max = (LocalConfiguration.current.screenWidthDp.dp - 28.dp).coerceAtLeast(min)
+    Column(
+        Modifier.glass(RoundedCornerShape(26.dp), pal, fill = pal.glassMenu)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+            .animateContentSize(tween(200))
+            .widthIn(min = min, max = max).width(IntrinsicSize.Max).heightIn(max = maxHeight).padding(padding),
+    ) {
+        header?.invoke()
+        Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
+    }
 }
 
 /** Draws [content] in the overlay host so the app behind it can blur. [blur] says whether it should. */
@@ -105,7 +151,7 @@ fun OverlayLayer(blur: Boolean = true, soft: Boolean = false, content: @Composab
         onDispose { Overlay.layers.remove(id) }
     }
     androidx.compose.runtime.DisposableEffect(blur) {
-        if (blur) { Overlay.blurState.intValue++; if (soft) Overlay.softState.intValue++ }
-        onDispose { if (blur) { Overlay.blurState.intValue--; if (soft) Overlay.softState.intValue-- } }
+        if (blur) { Overlay.open[id] = true; Overlay.blurState.intValue++; if (soft) Overlay.softState.intValue++ }
+        onDispose { if (blur) { Overlay.open.remove(id); Overlay.blurState.intValue--; if (soft) Overlay.softState.intValue-- } }
     }
 }

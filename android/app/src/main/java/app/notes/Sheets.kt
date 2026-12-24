@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -44,12 +47,13 @@ import androidx.compose.ui.unit.sp
 
 /** A bottom sheet in the design's glass. There are no system dialogs anywhere in the app. */
 @Composable
-fun GlassSheet(pal: Pal, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    OverlayLayer { SheetBody(pal, onDismiss, content) }
+fun GlassSheet(pal: Pal, onDismiss: () -> Unit, scroll: Boolean = true, content: @Composable () -> Unit) {
+    // Long content scrolls inside the sheet. Pass scroll = false when the content already scrolls by itself.
+    OverlayLayer { SheetBody(pal, onDismiss, scroll, content) }
 }
 
 @Composable
-private fun SheetBody(pal: Pal, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+private fun SheetBody(pal: Pal, onDismiss: () -> Unit, scroll: Boolean, content: @Composable () -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     BackHandler(onBack = onDismiss)
@@ -63,9 +67,10 @@ private fun SheetBody(pal: Pal, onDismiss: () -> Unit, content: @Composable () -
             enter = slideInVertically(tween<IntOffset>(300)) { 60 } + fadeIn(tween(240)),
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 18.dp).navigationBarsPadding().imePadding()
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 18.dp).statusBarsPadding().navigationBarsPadding().imePadding()
                     .glass(RoundedCornerShape(30.dp), pal, fill = pal.glassMenu)
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+                    .then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                     .padding(20.dp),
             ) { content() }
         }

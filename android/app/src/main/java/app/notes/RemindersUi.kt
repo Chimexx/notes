@@ -83,6 +83,7 @@ import androidx.core.content.ContextCompat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import dev.chrisbanes.haze.haze
 
 // ---------- the Reminders screen ----------
 
@@ -125,11 +126,12 @@ fun RemindersScreen(onOpenNote: (String) -> Unit = {}, onBack: () -> Unit) {
     val live = Reminders.live
     val upcoming = live.filter { !it.completed(now) }
     val done = live.filter { it.completed(now) }
+    val haze = remember { dev.chrisbanes.haze.HazeState() }
     val shown = (if (tab == 0) upcoming else done).filter { cat == null || it.category.key == cat }
 
     Box(Modifier.fillMaxSize().background(pal.screen)) {
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().haze(haze),
             contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = top, bottom = bottom + 120.dp),
         ) {
             item {
@@ -220,13 +222,13 @@ fun RemindersScreen(onOpenNote: (String) -> Unit = {}, onBack: () -> Unit) {
         ) { Glyph(G.Plus, Color.White, 28.dp, false) }
 
         if (toast.isNotEmpty()) Box(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 100.dp).clip(RoundedCornerShape(20.dp))
-                .background(Color(0xE61C212A)).padding(horizontal = 18.dp, vertical = 10.dp),
-        ) { Text(toast, color = Color.White, fontSize = 14.sp) }
+            Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = bottom + 100.dp)
+                .frosted(RoundedCornerShape(20.dp), pal, haze, fill = pal.glassMenu).padding(horizontal = 18.dp, vertical = 10.dp),
+        ) { Text(toast, color = pal.text, fontSize = 14.sp) }
     }
 
     editing?.let { r ->
-        GlassSheet(pal, onDismiss = { editing = null }) {
+        GlassSheet(pal, onDismiss = { editing = null }, scroll = false) {
             ReminderEditor(
                 pal, r, isNew,
                 onSave = { saved -> Reminders.save(saved); editing = null; ensureNotify(); toast = "Reminder set for " + whenText(saved.next() ?: saved.anchor, saved.allDay) },

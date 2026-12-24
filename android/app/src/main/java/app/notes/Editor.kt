@@ -13,7 +13,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import dev.chrisbanes.haze.haze
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -171,8 +172,9 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imeInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
+    val haze = remember { dev.chrisbanes.haze.HazeState() }
     Box(Modifier.fillMaxSize().background(paper)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().haze(haze).background(paper).statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconBtn(G.Back, CardInk, onClick = onClose)
                 BasicTextField(
@@ -210,8 +212,8 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                 canUndo = undo.isNotEmpty(), canRedo = redo.isNotEmpty(),
                 onUndo = { if (undo.isNotEmpty()) { redo.add(body); body = undo.removeAt(undo.size - 1) } },
                 onRedo = { if (redo.isNotEmpty()) { undo.add(body); body = redo.removeAt(redo.size - 1) } },
-                barStyle = Modifier.fillMaxWidth().glass(RoundedCornerShape(28.dp), pg).padding(horizontal = 4.dp, vertical = 5.dp),
-                panelStyle = Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp), pg, fill = if (dark) Color(0xEB24282F) else Color(0xE6FFFFFF)),
+                barStyle = Modifier.fillMaxWidth().frosted(RoundedCornerShape(28.dp), pg, haze, base = paper).padding(horizontal = 4.dp, vertical = 5.dp),
+                panelStyle = Modifier.fillMaxWidth().frosted(RoundedCornerShape(24.dp), pg, haze, base = paper, fill = pg.glassMenu),
                 onImage = { pick.launch(arrayOf("image/*", "application/pdf")) },
                 onPanel = { panelOpen = it },
             )
@@ -243,7 +245,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             visible = toast.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
             enter = fadeIn(tween(200)) + androidx.compose.animation.slideInVertically(tween(240)) { 30 }, exit = fadeOut(tween(160)),
         ) {
-            Text(toast, color = CardInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.glass(RoundedCornerShape(24.dp), pg).padding(horizontal = 20.dp, vertical = 14.dp))
+            Text(toast, color = CardInk, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp).frosted(RoundedCornerShape(24.dp), pg, haze, base = paper, fill = pg.glassMenu).padding(horizontal = 20.dp, vertical = 14.dp))
         }
 
         val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -261,18 +263,24 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                     enter = scaleIn(tween(200), initialScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeIn(tween(200)),
                     exit = scaleOut(tween(140), targetScale = 0.9f, transformOrigin = TransformOrigin(1f, 0f)) + fadeOut(tween(140)),
                 ) {
-                    Column(
-                        Modifier.width(264.dp).glass(RoundedCornerShape(26.dp), pg, fill = if (dark) Color(0xEB24282F) else Color(0xD9FFFFFF))
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                            .padding(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                    // The page stays put while the menu fades out, so closing "Tags" never flashes the main menu.
+                    val last = remember { arrayOf("menu") }
+                    if (popup.isNotEmpty()) last[0] = popup
+                    val page = last[0]
+                    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp
+                    PopupCard(
+                        pg, min = 264.dp, maxHeight = (screenH - statusTop - maxOf(imeInset, bottomInset) - 24.dp).coerceAtLeast(200.dp),
+                        padding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                        header = {
+                            val heading = when (page) { "colors" -> "Label and paper"; "notebook" -> "Move to folder"; "tags" -> "Tags"; else -> "This note" }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(heading, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = EditorMuted, modifier = Modifier.weight(1f))
+                                IconBtn(G.Close, CardInk) { popup = "" }
+                            }
+                        },
                     ) {
-                        val heading = when (popup) { "colors" -> "Label and paper"; "notebook" -> "Move to folder"; "tags" -> "Tags"; else -> "This note" }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(heading, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = EditorMuted, modifier = Modifier.weight(1f))
-                            IconBtn(G.Close, CardInk) { popup = "" }
-                        }
                         Column(Modifier.fillMaxWidth().padding(end = 8.dp)) {
-                            when (popup) {
+                            when (page) {
                                 "colors" -> {
                                     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Box(
@@ -287,20 +295,21 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                                             )
                                         }
                                     }
-                                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        (if (dark) DarkPaperColors else PaperColors).forEachIndexed { i, c ->
+                                    // Every paper colour shows at once, four to a row.
+                                    (if (dark) DarkPaperColors else PaperColors).withIndex().chunked(4).forEach { line -> Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        line.forEach { (i, c) ->
                                             Box(
                                                 Modifier.size(width = 44.dp, height = 28.dp).clip(RoundedCornerShape(8.dp)).background(c)
                                                     .border(if (live.paper == i) 2.5.dp else 1.dp, if (live.paper == i) CardInk else CardInk.copy(alpha = 0.18f), RoundedCornerShape(8.dp))
                                                     .clickable { edit { it.copy(paper = i) } }
                                             )
                                         }
-                                    }
+                                    } }
                                 }
                                 "tags" -> {
                                     var tg by remember { mutableStateOf(live.tags) }
                                     BasicTextField(
-                                        value = tg, onValueChange = { tg = it }, singleLine = true,
+                                        value = tg, onValueChange = { tg = it.replace("\n", "") }, maxLines = 5,
                                         textStyle = TextStyle(color = CardInk, fontSize = 16.sp), cursorBrush = SolidColor(NotesBlue),
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(RoundedCornerShape(12.dp)).background(CardInk.copy(alpha = 0.08f)).padding(12.dp),
                                         decorationBox = { inner -> if (tg.isEmpty()) Text("Tags, separated by commas", color = CardInk.copy(alpha = 0.4f), fontSize = 16.sp); inner() },
@@ -344,7 +353,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         }
         remind?.let { r ->
             val rp = if (dark) appPal else LightPal
-            GlassSheet(rp, onDismiss = { remind = null }) {
+            GlassSheet(rp, onDismiss = { remind = null }, scroll = false) {
                 ReminderEditor(
                     rp, r, isNew = true,
                     onSave = { saved ->
@@ -383,11 +392,11 @@ fun TextBtn(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PopupItem(text: String, onClick: () -> Unit) {
+internal fun PopupItem(text: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.fillMaxWidth().height(46.dp).pressScale(source, 0.97f)
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 46.dp).pressScale(source, 0.97f)
+            .clickable(interactionSource = source, indication = null, onClick = onClick).padding(vertical = 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) { Text(text, fontSize = 17.sp, color = formatInk) }
 }

@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.defaultMinSize
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +34,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -82,14 +82,6 @@ internal fun CaptureTheme(content: @Composable () -> Unit) {
     }
 }
 
-internal fun ComponentActivity.blurBehind(radius: Int = 38, dim: Float = 0f) {
-    window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-    val p = window.attributes
-    p.blurBehindRadius = radius
-    if (dim > 0f) { window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND); p.dimAmount = dim }
-    window.attributes = p
-}
-
 private fun ComponentActivity.canLock(): Boolean {
     val allowed = BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
     return BiometricManager.from(this).canAuthenticate(allowed) == BiometricManager.BIOMETRIC_SUCCESS
@@ -101,9 +93,9 @@ class QuickNoteActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this); Sync.init(this); ThemeState.init(this)
-        blurBehind()
         val lockOk = canLock()
         setContent { CaptureTheme { QuickSheet(lockOk) { finish() } } }
+        blurBehind()
     }
 }
 
@@ -149,7 +141,7 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0x38000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() }) {
+    Box(Modifier.fillMaxSize().background(Backdrop.scrim()).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() }) {
         AnimatedVisibility(
             visible = shown && !saved, modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(tween(300)) { 80 } + fadeIn(tween(240)), exit = fadeOut(tween(160)),
@@ -158,7 +150,7 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
             val ink = if (dark) DarkInk else CardInk
             formatInk = ink
             Column(
-                Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).statusBarsPadding().navigationBarsPadding().imePadding()
                     .clip(RoundedCornerShape(20.dp)).background(editorPaper(paper, dark)).border(1.dp, if (dark) Color(0x26FFFFFF) else Color(0xD9FFFFFF), RoundedCornerShape(20.dp))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp),
@@ -219,7 +211,7 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
             visible = saved, modifier = Modifier.align(Alignment.Center), enter = fadeIn(tween(200)), exit = fadeOut(tween(160)),
         ) {
             Text("Saved to Quick notes", color = pal.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-                modifier = Modifier.glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 24.dp, vertical = 16.dp))
+                modifier = Modifier.glass(RoundedCornerShape(28.dp), pal, fill = Backdrop.panel(pal)).padding(horizontal = 24.dp, vertical = 16.dp))
         }
     }
 }
@@ -230,17 +222,17 @@ class ShareActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this); Sync.init(this); ThemeState.init(this)
-        blurBehind()
         val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: intent.getStringExtra(Intent.EXTRA_TITLE) ?: ""
         @Suppress("DEPRECATION")
         val stream: Uri? = if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM)
         setContent { CaptureTheme { ShareSheet(shared, subject, stream) { finish() } } }
+        blurBehind()
     }
 }
 
 @Composable
-private fun ShareSheet(shared: String, subject: String, stream: Uri?, onDone: () -> Unit) {
+internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShown: Boolean = false, onDone: () -> Unit) {
     val pal = LocalPal.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -251,7 +243,7 @@ private fun ShareSheet(shared: String, subject: String, stream: Uri?, onDone: ()
     var addTo by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf("") }
-    var shown by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(startShown) }
     LaunchedEffect(Unit) { shown = true }
     BackHandler(onBack = onDone)
     val ink = CardInk
@@ -281,14 +273,14 @@ private fun ShareSheet(shared: String, subject: String, stream: Uri?, onDone: ()
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0x38000000)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() }) {
+    Box(Modifier.fillMaxSize().background(Backdrop.scrim()).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDone() }) {
         AnimatedVisibility(
             visible = shown && saved.isEmpty(), modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(tween(300)) { 80 } + fadeIn(tween(240)), exit = fadeOut(tween(160)),
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
-                    .glass(RoundedCornerShape(34.dp), pal, fill = pal.glassMenu)
+                Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).statusBarsPadding().navigationBarsPadding().imePadding()
+                    .glass(RoundedCornerShape(34.dp), pal, fill = Backdrop.panel(pal))
                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                     .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 14.dp),
             ) {
@@ -336,7 +328,7 @@ private fun ShareSheet(shared: String, subject: String, stream: Uri?, onDone: ()
             }
         }
         AnimatedVisibility(visible = saved.isNotEmpty(), modifier = Modifier.align(Alignment.Center), enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
-            Text(saved, color = pal.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.glass(RoundedCornerShape(28.dp), pal).padding(horizontal = 24.dp, vertical = 16.dp))
+            Text(saved, color = pal.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.glass(RoundedCornerShape(28.dp), pal, fill = Backdrop.panel(pal)).padding(horizontal = 24.dp, vertical = 16.dp))
         }
     }
 }
@@ -347,9 +339,8 @@ class QuickReminderActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         Store.init(this); Sync.init(this); ThemeState.init(this); Reminders.init(this)
-        // A stronger blur than quick notes, without dimming, so the home screen still shows through softly.
-        blurBehind(radius = 100)
         setContent { CaptureTheme { QuickReminderSheet { finish() } } }
+        blurBehind()
     }
 }
 
@@ -366,11 +357,11 @@ private fun QuickReminderSheet(onDone: () -> Unit) {
     BackHandler(onBack = onDone)
     val draft = remember { Reminder() }
     Box(
-        Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDone)
+        Modifier.fillMaxSize().background(Backdrop.scrim()).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDone)
     ) {
         Column(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).navigationBarsPadding().imePadding()
-                .glass(RoundedCornerShape(24.dp), pal, fill = if (pal.dark) Color(0xD9161A21) else Color(0xD9FFFFFF))
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 14.dp).statusBarsPadding().navigationBarsPadding().imePadding()
+                .glass(RoundedCornerShape(24.dp), pal, fill = Backdrop.panel(pal))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(20.dp),
         ) {

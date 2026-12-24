@@ -10,7 +10,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -68,4 +71,43 @@ class EditorShots {
     @Test fun light() = shot(dark = false, panel = false)
     @Test fun dark() = shot(dark = true, panel = false)
     @Test fun panel() = shot(dark = false, panel = true)
+
+    /** The editor's three-dot menu with long folder names: the card grows, and very long names wrap. */
+    private fun menu(dark: Boolean) {
+        val pal = if (dark) DarkPal else LightPal
+        formatInk = if (dark) DarkInk else CardInk
+        paparazzi.snapshot {
+            Box(Modifier.fillMaxSize().background(editorPaper(1, dark)).padding(10.dp), contentAlignment = Alignment.TopEnd) {
+                PopupCard(pal, min = 264.dp, maxHeight = 500.dp, padding = PaddingValues(start = 20.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+                    header = { Text("Move to folder", color = pal.muted, modifier = Modifier.padding(vertical = 12.dp)) }) {
+                    PopupItem("No folder") {}
+                    PopupItem("Pin checklist to home screen") {}
+                    PopupItem("Kitchen renovation quotes and receipts for the landlord, 2026") {}
+                    repeat(9) { PopupItem("Folder ${it + 1}") {} }
+                }
+            }
+        }
+    }
+
+    /** The share pop-up over a busy page. This phone-less render has no blur, so it shows the solid fallback. */
+    private fun share(dark: Boolean) {
+        val pal = if (dark) DarkPal else LightPal
+        val back = object : androidx.activity.OnBackPressedDispatcherOwner {
+            override val lifecycle = androidx.lifecycle.LifecycleRegistry(this)
+            override val onBackPressedDispatcher = androidx.activity.OnBackPressedDispatcher()
+        }
+        paparazzi.snapshot {
+            CompositionLocalProvider(LocalPal provides pal, androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides back) {
+                Box(Modifier.fillMaxSize().background(Color.White)) {
+                    Text((sample + "\n").repeat(3), color = Color.Black)
+                    ShareSheet("https://example.com/article", "An article worth keeping for later", null, startShown = true) {}
+                }
+            }
+        }
+    }
+
+    @Test fun menuLight() = menu(false)
+    @Test fun menuDark() = menu(true)
+    @Test fun shareLight() = share(false)
+    @Test fun shareDark() = share(true)
 }

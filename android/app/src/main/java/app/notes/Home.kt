@@ -57,6 +57,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.unit.Dp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
@@ -532,11 +533,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     enter = fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 0f)),
                     exit = fadeOut(tween(140)),
                 ) {
-                    Column(
-                        Modifier.width(250.dp).glass(RoundedCornerShape(26.dp), pal, fill = pal.glassMenu)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                            .padding(horizontal = 22.dp, vertical = 10.dp),
-                    ) {
+                    PopupCard(pal, min = 250.dp, maxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.72f).dp, padding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
                         @Composable fun group(name: String) =
                             Text(name, color = pal.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp))
                         @Composable fun divider() = Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(pal.muted.copy(alpha = 0.18f)))
@@ -580,11 +577,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                     enter = fadeIn(tween(180)) + androidx.compose.animation.scaleIn(tween(200), initialScale = 0.9f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)),
                     exit = fadeOut(tween(140)),
                 ) {
-                    Column(
-                        Modifier.width(250.dp).glass(RoundedCornerShape(26.dp), pal, fill = pal.glassMenu)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
-                            .padding(horizontal = 22.dp, vertical = 10.dp),
-                    ) {
+                    PopupCard(pal, min = 250.dp, maxHeight = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.72f).dp, padding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)) {
                         val list = picked()
                         val allFav = list.isNotEmpty() && list.all { it.favorite }
                         MoreItem("Duplicate note", pal) {
@@ -639,7 +632,7 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
             note.isNotEmpty(), modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottom + 90.dp),
             enter = fadeIn(tween(180)), exit = fadeOut(tween(160)),
         ) {
-            Text(note, color = pal.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.glass(RoundedCornerShape(24.dp), pal).padding(horizontal = 20.dp, vertical = 14.dp))
+            Text(note, color = pal.text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp).frosted(RoundedCornerShape(24.dp), pal, haze, fill = pal.glassMenu).padding(horizontal = 20.dp, vertical = 14.dp))
         }
 
         if (dragNote != null || dragFolder != null) {
@@ -1135,7 +1128,7 @@ private fun RowScope.BarAction(g: G, label: String, pal: Pal, enabled: Boolean, 
 private fun MoreItem(text: String, pal: Pal, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
-        Modifier.fillMaxWidth().height(48.dp).pressScale(source, 0.97f).clickable(interactionSource = source, indication = null, onClick = onClick),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).pressScale(source, 0.97f).clickable(interactionSource = source, indication = null, onClick = onClick).padding(vertical = 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) { Text(text, fontSize = 17.sp, color = pal.text) }
 }

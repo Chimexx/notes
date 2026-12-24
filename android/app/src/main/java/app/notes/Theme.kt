@@ -14,7 +14,7 @@ data class Pal(
     val text: Color,
     val muted: Color,
     val glass: Color,       // floating pills and bars
-    val glassMenu: Color,   // the side menu panel
+    val glassMenu: Color,   // menus and sheets: nearly solid, so text on them stays readable
     val glassBorder: Color,
     val shadow: Color,
     val card: Color,        // list rows, settings groups
@@ -31,7 +31,7 @@ data class Pal(
 val DarkPal = Pal(
     dark = true,
     screen = Color(0xFF000000), text = Color(0xFFFFFFFF), muted = Color(0xFFA9B1BE),
-    glass = Color(0x9E1C212A), glassMenu = Color(0xA81C212A), glassBorder = Color(0x2BFFFFFF), shadow = Color(0x57000000),
+    glass = Color(0x9E1C212A), glassMenu = Color(0xE01C212A), glassBorder = Color(0x2BFFFFFF), shadow = Color(0x57000000),
     card = Color(0xFF1E232B), btn = Color(0xFF39414E), btnSoft = Color(0x24FFFFFF), accent = Color(0xFF8CC0F7),
     divider = Color(0x59A9B1BE), count = Color(0xFFD5DAE3), lockedPaper = Color(0xFF272D37),
     selected = Color(0x61257DE0), danger = Color(0xFFFF9C94),
@@ -40,7 +40,7 @@ val DarkPal = Pal(
 val LightPal = Pal(
     dark = false,
     screen = Color(0xFFF3F5F8), text = Color(0xFF1C2430), muted = Color(0xFF586273),
-    glass = Color(0xADFFFFFF), glassMenu = Color(0xADFFFFFF), glassBorder = Color(0xD9FFFFFF), shadow = Color(0x24000000),
+    glass = Color(0xADFFFFFF), glassMenu = Color(0xE0FFFFFF), glassBorder = Color(0xD9FFFFFF), shadow = Color(0x24000000),
     card = Color(0xFFFFFFFF), btn = Color(0xFFE6EAF1), btnSoft = Color(0x1A1C2430), accent = Color(0xFF257DE0),
     divider = Color(0x59586273), count = Color(0xFF586273), lockedPaper = Color(0xFFD9DEE7),
     selected = Color(0x29257DE0), danger = Color(0xFFCF4141),

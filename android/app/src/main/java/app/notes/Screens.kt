@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
 
 private val Mark = Color(0xFFFFE27A)
@@ -113,8 +114,9 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val ime = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
+    val haze = remember { dev.chrisbanes.haze.HazeState() }
     Box(Modifier.fillMaxSize().background(pal.screen)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().haze(haze).statusBarsPadding()) {
             ScreenHeader("Search", pal, onBack)
             Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tabs.forEachIndexed { i, t ->
@@ -187,7 +189,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
         val barBottom = if (ime > bottom) ime + 8.dp else bottom + 18.dp
         Row(
             Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = barBottom).fillMaxWidth().height(56.dp)
-                .glass(RoundedCornerShape(28.dp), pal, fill = if (pal.dark) Color(0xB31C212A) else pal.glass)
+                .frosted(RoundedCornerShape(28.dp), pal, haze)
                 .padding(start = 20.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
