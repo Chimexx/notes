@@ -139,7 +139,7 @@ private sealed interface Entry {
 private fun monthTitle(ms: Long): String {
     val c = Calendar.getInstance().apply { timeInMillis = ms }
     val now = Calendar.getInstance()
-    val month = SimpleDateFormat("MMMM", Locale.getDefault()).format(Date(ms))
+    val month = Dates.format("LLLL", ms)
     return if (c.get(Calendar.YEAR) == now.get(Calendar.YEAR)) month else "$month ${c.get(Calendar.YEAR)}"
 }
 
@@ -230,7 +230,8 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
     ) { tree ->
         if (tree != null) {
             val picked = selected.mapNotNull { Store.get(it) }
-            scope.launch { val n = MdFiles.export(ctx, tree, picked); note = "Exported $n ${if (n == 1) "note" else "notes"}" }
+            note = "Exporting…"
+            scope.launch { note = MdFiles.export(ctx, tree, picked).exported() }
             selectMode = false; selected = emptySet()
         }
     }
@@ -247,10 +248,20 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
         val list = picked()
         if (list.isEmpty()) return
         val go = {
-            val text = list.joinToString("\n\n") { MdFiles.markdownOf(it) }
-            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
-                .putExtra(Intent.EXTRA_SUBJECT, if (list.size == 1) list[0].title else "${list.size} notes")
-            ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            scope.launch {
+                val text = list.joinToString("\n\n") { MdFiles.textOf(it) }
+                val files = Attach.sharable(ctx, list.flatMap { Store.attachmentsOf(it.id) })
+                val send = when (files.size) {
+                    0 -> Intent(Intent.ACTION_SEND).setType("text/plain")
+                    1 -> Intent(Intent.ACTION_SEND).setType(ctx.contentResolver.getType(files[0]) ?: "*/*").putExtra(Intent.EXTRA_STREAM, files[0])
+                    else -> Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*").putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files))
+                }.putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, if (list.size == 1) list[0].title else "${list.size} notes")
+                if (files.isNotEmpty()) {
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    send.clipData = android.content.ClipData.newRawUri("", files[0]).also { c -> files.drop(1).forEach { c.addItem(android.content.ClipData.Item(it)) } }
+                }
+                ctx.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
         }
         if (list.any { Gate.isLocked(it) }) Gate.require("Share locked notes") { go() } else go()
     }
@@ -581,13 +592,17 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
                         val list = picked()
                         val allFav = list.isNotEmpty() && list.all { it.favorite }
                         MoreItem("Duplicate note", pal) {
-                            list.forEach { n -> val c = Store.create(n.notebookId); Store.update(c.copy(title = n.title.ifBlank { "Untitled" } + " (copy)", body = n.body, label = n.label, paper = n.paper, tags = n.tags)) }
+                            list.forEach { n -> val c = Store.create(n.notebookId); Store.update(c.copy(title = n.title.ifBlank { "Untitled" } + " (copy)", body = n.body, label = n.label, paper = n.paper, tags = n.tags)); Store.lend(n.id, c.id) }
                             note = "Duplicated"; endSelect()
                         }
                         MoreItem(if (allFav) "Remove from favorites" else "Add to favorites", pal) {
                             list.forEach { Store.update(it.copy(favorite = !allFav)) }; endSelect()
                         }
-                        MoreItem("Export as .md", pal) { showMore = false; exporter.launch(null) }
+                        MoreItem("Export as Markdown", pal) {
+                            showMore = false
+                            // Exported files are not locked, so locked notes ask first.
+                            if (picked().any { Gate.isLocked(it) }) Gate.require("Export locked notes") { exporter.launch(null) } else exporter.launch(null)
+                        }
                         MoreItem("Details", pal) { showMore = false; details = true }
                     }
                 }
@@ -608,13 +623,12 @@ fun Home(onOpen: (String) -> Unit, onSearch: () -> Unit, onTrash: () -> Unit, on
         }
         if (details) GlassSheet(pal, onDismiss = { details = false }) {
             val list = picked()
-            val fmt = SimpleDateFormat("MMM d, yyyy, HH:mm", Locale.getDefault())
             SheetTitle("Details", pal)
             if (list.size == 1) {
                 val n = list[0]
                 val nb = Store.notebooks.firstOrNull { it.id == n.notebookId }?.name ?: "No folder"
-                listOf("Title" to n.title.ifBlank { "Untitled" }, "Folder" to nb, "Created" to fmt.format(Date(n.createdAt)),
-                    "Changed" to fmt.format(Date(n.updatedAt)), "Words" to "${n.body.split(Regex("\\s+")).count { it.isNotBlank() }}",
+                listOf("Title" to n.title.ifBlank { "Untitled" }, "Folder" to nb, "Created" to Dates.full(n.createdAt),
+                    "Changed" to Dates.full(n.updatedAt), "Words" to "${n.body.split(Regex("\\s+")).count { it.isNotBlank() }}",
                     "Files" to "${Store.attachmentsOf(n.id).size}").forEach { (k, v) ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Text(k, color = pal.muted, fontSize = 15.sp, modifier = Modifier.width(100.dp))
@@ -934,7 +948,7 @@ fun NoteTile(
 
     val paper = if (locked) pal.lockedPaper else PaperColors[n.paper % PaperColors.size]
     val foldColor = if (n.label > 0) LabelColors[n.label - 1] else Color(0x21000000)
-    val dateText = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(n.updatedAt))
+    val dateText = Dates.stamp(n.updatedAt)
     val slop = with(density) { 10.dp.toPx() }
 
     // Holding selects the note with no other visual change; the drag ghost only appears once the finger moves.
@@ -950,9 +964,23 @@ fun NoteTile(
             Box(
                 Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).then(if (hasFold) Modifier.clip(FoldShape(foldPx)) else Modifier).background(paper),
             ) {
-                if (!locked) {
+                val cover = Store.covers[n.id]
+                val words = remember(n.body, locked) { if (locked) "" else plainPreview(n.body.take(700)).trim() }
+                if (!locked && cover != null) {
+                    // A note with a picture leads with it, and keeps a line or two of its words.
+                    Column(Modifier.fillMaxSize()) {
+                        val pic = rememberThumb(cover)
+                        Box(Modifier.fillMaxWidth().weight(1f).background(Color(0x14000000))) {
+                            if (pic != null) androidx.compose.foundation.Image(pic, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        }
+                        if (words.isNotEmpty()) Text(
+                            words, color = CardInk, fontSize = if (big) 13.sp else 11.sp, lineHeight = if (big) 17.sp else 14.sp,
+                            maxLines = if (big) 3 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                        )
+                    }
+                } else if (!locked) {
                     Text(
-                        plainPreview(n.body),
+                        words,
                         color = CardInk, fontSize = if (big) 13.sp else 11.sp, lineHeight = if (big) 18.sp else 15.sp,
                         maxLines = if (big) 8 else 5, overflow = TextOverflow.Clip,
                         modifier = Modifier.padding(start = 12.dp, top = 12.dp, end = if (hasFold) 30.dp else 10.dp),

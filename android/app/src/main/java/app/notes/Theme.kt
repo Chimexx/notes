@@ -62,6 +62,7 @@ object ThemeState {
         prefs = ctx.applicationContext.getSharedPreferences("theme", Context.MODE_PRIVATE)
         mode = prefs?.getInt("mode", 0) ?: 0
         SortState.init(ctx)
+        Dates.init(ctx)
         skippedSignIn = prefs?.getBoolean("skipped_sign_in", false) ?: false
     }
 

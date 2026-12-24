@@ -121,12 +121,28 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         onDispose { ctrl?.isAppearanceLightStatusBars = !ThemeState.isDark }
     }
 
+    // The text as this screen last read or saved it. It tells the owner's typing apart from a change that synced in.
+    val base = remember(id) { arrayOf(live.title, live.body) }
     fun save() {
         val cur = Store.get(id) ?: return
+        if (title == base[0] && body.text == base[1]) return
+        base[0] = title; base[1] = body.text
         if (cur.title != title || cur.body != body.text) Store.update(cur.copy(title = title, body = body.text))
+    }
+    // A change from another device shows here at once, unless there is typing here that has not been saved.
+    LaunchedEffect(live.title, live.body) {
+        if (live.title != base[0] || live.body != base[1]) {
+            if (title == base[0] && body.text == base[1]) {
+                title = live.title
+                val n = live.body.length
+                body = TextFieldValue(live.body, androidx.compose.ui.text.TextRange(body.selection.start.coerceAtMost(n), body.selection.end.coerceAtMost(n)))
+                base[0] = live.title; base[1] = live.body
+            }
+        }
     }
     fun edit(f: (Note) -> Note) {
         val cur = Store.get(id) ?: return
+        base[0] = title; base[1] = body.text
         Store.update(f(cur.copy(title = title, body = body.text)))
     }
     var toast by remember(id) { mutableStateOf("") }
@@ -140,20 +156,39 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { tree ->
         if (tree != null) exportScope.launch {
-            Store.get(id)?.let { n -> MdFiles.export(Sync.appCtx, tree, listOf(n)); toast = "Exported with its files" }
+            Store.get(id)?.let { n -> toast = MdFiles.export(Sync.appCtx, tree, listOf(n)).exported() }
         }
     }
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri -> if (uri != null) scope.launch { save(); Attach.add(Sync.appCtx, uri, id) } }
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        scope.launch {
+            var lost = 0
+            for (u in uris) {
+                val a = Attach.add(Sync.appCtx, u, id)
+                if (a == null) { lost++; continue }
+                change(insertMedia(body.ed(), mediaMark(a.name, a.file, a.isImage)).value(), true)
+            }
+            save()
+            if (lost > 0) toast = if (lost == 1) "That file is over 50 MB or could not be read" else "$lost files are over 50 MB or could not be read"
+        }
+    }
 
     LaunchedEffect(title, body.text) { delay(600); save() }
     DisposableEffect(id) {
         onDispose {
             if (Store.get(id) != null) {
-                if (title.isBlank() && body.text.isBlank()) Store.deleteForever(id) else save()
+                if (title.isBlank() && body.text.isBlank() && Store.attachmentsOf(id).isEmpty()) Store.deleteForever(id) else save()
             }
         }
+    }
+    // Leaving the app saves at once, whatever happens to it next.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val saveNow by androidx.compose.runtime.rememberUpdatedState { save() }
+    DisposableEffect(owner) {
+        val watch = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_PAUSE) saveNow() }
+        owner.lifecycle.addObserver(watch)
+        onDispose { owner.lifecycle.removeObserver(watch) }
     }
     BackHandler(enabled = popup.isNotEmpty()) { popup = "" }
 
@@ -168,7 +203,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
     LaunchedEffect(toast) { if (toast.isNotEmpty()) { delay(2200); toast = "" } }
 
     val nbName = Store.notebooks.firstOrNull { it.id == live.notebookId }?.name ?: "No folder"
-    val date = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(live.updatedAt))
+    val date = Dates.stamp(live.updatedAt)
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val imeInset = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
 
@@ -187,7 +222,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                         inner()
                     },
                 )
-                IconBtn(G.Clip, CardInk) { pick.launch(arrayOf("image/*", "application/pdf")) }
+                IconBtn(G.Clip, CardInk) { pick.launch(arrayOf("*/*")) }
                 IconBtn(G.More, CardInk) { popup = "menu" }
             }
             Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -198,9 +233,8 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                 }
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                AttachmentRow(id, CardInk) { viewing = it }
-                LinkCards(body.text, CardInk, lookUp = !live.locked)
-                MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30, ink = CardInk)
+                AttachmentRow(id, CardInk, remember(body.text) { blobsIn(body.text) }) { viewing = it }
+                MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30, ink = CardInk, media = remember(id, live.locked) { MediaHost(id, !live.locked) { viewing = it } })
                 Spacer(Modifier.height(if (panelOpen) 330.dp else 110.dp))
             }
         }
@@ -215,12 +249,12 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                 onRedo = { if (redo.isNotEmpty()) { undo.add(body); body = redo.removeAt(redo.size - 1) } },
                 barStyle = Modifier.fillMaxWidth().frosted(RoundedCornerShape(28.dp), pg, haze, base = paper).padding(horizontal = 4.dp, vertical = 5.dp),
                 panelStyle = Modifier.fillMaxWidth().frosted(RoundedCornerShape(24.dp), pg, haze, base = paper, fill = pg.glassMenu),
-                onImage = { pick.launch(arrayOf("image/*", "application/pdf")) },
+                onImage = { pick.launch(arrayOf("image/*")) },
                 onPanel = { panelOpen = it },
             )
         }
 
-        viewing?.let { a -> AttachmentViewer(a, onClose = { viewing = null }, onRemove = { Store.removeAttachment(a); viewing = null }) }
+        viewing?.let { a -> AttachmentViewer(a, onClose = { viewing = null }, onRemove = { change(TextFieldValue(removeMedia(body.text, a.blob)), true); save(); Store.removeAttachment(a); viewing = null }) }
         if (askLock) GlassSheet(pg, onDismiss = { askLock = false; askPrefs.edit().putBoolean(id, true).apply() }) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                 Box(Modifier.size(52.dp).clip(CircleShape).background(Color(0x29257DE0)), contentAlignment = Alignment.Center) { Glyph(G.Lock, NotesBlue, 26.dp) }
@@ -342,7 +376,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                                             if (live.locked) Gate.require("Remove lock") { edit { it.copy(locked = false) } }
                                             else if (canLock) { edit { it.copy(locked = true) }; toast = "Note locked" }
                                         }
-                                        IconBtn(G.Export, CardInk) { popup = ""; save(); exporter.launch(null) }
+                                        IconBtn(G.Export, CardInk) { popup = ""; save(); if (Gate.isLocked(live)) Gate.require("Export this locked note") { exporter.launch(null) } else exporter.launch(null) }
                                         IconBtn(G.Trash, Color(0xFFCF4141)) { popup = ""; confirmDelete = true }
                                     }
                                 }

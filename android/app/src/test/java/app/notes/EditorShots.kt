@@ -100,7 +100,7 @@ class EditorShots {
             CompositionLocalProvider(LocalPal provides pal, androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides back) {
                 Box(Modifier.fillMaxSize().background(Color.White)) {
                     Text((sample + "\n").repeat(3), color = Color.Black)
-                    ShareSheet("https://example.com/article", "An article worth keeping for later", null, startShown = true) {}
+                    ShareSheet("https://example.com/article", "An article worth keeping for later", emptyList(), startShown = true) {}
                 }
             }
         }
@@ -116,7 +116,7 @@ class EditorShots {
         val body = composeShare("https://www.example.com/share/r/abc123/", "", "Motion ideas").second + "\n\nSee www.example.org/a_b_c, or [https://www.example.com/old/](https://www.example.com/old/)\n\n**Bold**, ***both***, __bold__ and _italic_ at once\n#### Small heading\n> > Nested quote\n![A photo](https://example.com/p.jpg) beside text\n\n| Item | Qty | Price |\n|---|:-:|--:|\n| Rice | 2 | 9,500 |\n| **Palm oil** | 1 | 4,200 |\n\nAfter the table"
         paparazzi.snapshot {
             Box(Modifier.fillMaxSize().background(editorPaper(1, true)).padding(20.dp)) {
-                Column { LinkCards(body, DarkInk, lookUp = false); MarkdownBody(TextFieldValue(body), { _, _ -> }, Modifier.fillMaxWidth(), "Start writing", ink = DarkInk) }
+                Column { MarkdownBody(TextFieldValue(body), { _, _ -> }, Modifier.fillMaxWidth(), "Start writing", ink = DarkInk, media = MediaHost("n1", false) {}) }
             }
         }
     }

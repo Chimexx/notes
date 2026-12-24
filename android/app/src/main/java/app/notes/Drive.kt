@@ -46,6 +46,11 @@ class DriveApi(private val token: String) {
             .getString("id")
     }
 
+    /** False when the folder is in Drive's trash or gone for good. */
+    fun alive(id: String): Boolean = try {
+        !JSONObject(call("GET", "https://www.googleapis.com/drive/v3/files/$id?fields=trashed")).optBoolean("trashed")
+    } catch (e: java.io.IOException) { if (e.message?.contains("404") == true) false else throw e }
+
     fun list(folder: String): List<RFile> {
         val out = ArrayList<RFile>()
         var page: String? = null

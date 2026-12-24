@@ -132,7 +132,7 @@ fun LinkCard(url: String, info: LinkInfo?, ink: Color, modifier: Modifier = Modi
     val src = remember { MutableInteractionSource() }
     val host = hostOf(url)
     Row(
-        modifier.fillMaxWidth().height(76.dp).pressScale(src, 0.98f).clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = 0.08f))
+        modifier.fillMaxWidth().height(LinkCardHeight).pressScale(src, 0.98f).clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = 0.08f))
             .clickable(interactionSource = src, indication = null) { openLink(ctx, url) },
         verticalAlignment = Alignment.CenterVertically,
     ) {

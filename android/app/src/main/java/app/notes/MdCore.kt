@@ -57,7 +57,19 @@ private fun markTables(text: String, lines: MutableList<MdLine>) {
     }
 }
 
+private var lastText: String? = null
+private var lastLines: List<MdLine> = emptyList()
+
+/** The note's lines. One keystroke asks for these many times over, so the latest answer is kept. */
+@Synchronized
 fun parseMd(text: String): List<MdLine> {
+    if (text == lastText) return lastLines
+    val out = readLines(text)
+    if (text.length > 200) { lastText = text; lastLines = out }
+    return out
+}
+
+private fun readLines(text: String): List<MdLine> {
     val out = ArrayList<MdLine>()
     var pos = 0
     var fence = false
@@ -291,11 +303,23 @@ fun scanText(line: String, forStyle: Inline? = null): String {
     return String(c)
 }
 
+private val spanCache = object : LinkedHashMap<String, List<Span>>(256, 0.75f, true) {
+    override fun removeEldestEntry(e: MutableMap.MutableEntry<String, List<Span>>?) = size > 3000
+}
+
 /** Everything on the line that is drawn without its marks, as offsets in the whole text. */
 fun inlineSpans(text: String, l: MdLine): List<Span> {
     if (l.inCode || l.kind == Block.Rule || l.markerEnd >= l.end || (l.kind == Block.Table && l.label == "sep")) return emptyList()
     val body = text.substring(l.markerEnd, l.end)
     val o = l.markerEnd
+    // Lines that did not change are not read again, which keeps typing quick in long notes.
+    val found = synchronized(spanCache) { spanCache.getOrPut(body) { readSpans(body) } }
+    if (o == 0 || found.isEmpty()) return found
+    return found.map { Span(o + it.start, o + it.textStart, o + it.textEnd, o + it.end, it.style, it.url, it.image) }
+}
+
+private fun readSpans(body: String): List<Span> {
+    val o = 0
     val out = ArrayList<Span>()
     var s = scanText(body)
     fun add(r: IntRange, mark: Int, close: Int, st: Inline) {
@@ -342,6 +366,51 @@ fun cardLinks(text: String): List<String> {
         if (out.size == 3) break
     }
     return out.toList()
+}
+
+// ---------- pictures, files and link cards in the text ----------
+
+/** Attachments are written as links to the file beside the note in Drive, so other apps can follow them too. */
+private val attRe = Regex("^att-([0-9a-f]{16,64})\\.([a-z0-9]{1,10})$")
+fun attBlob(url: String): String? = attRe.find(url)?.groupValues?.get(1)
+
+/** A line that holds nothing but one picture, file or web link. It is drawn as a picture or a card. */
+class Media(val line: MdLine, val url: String, val name: String, val blob: String?)
+
+fun mediaOn(text: String, l: MdLine): Media? {
+    if (l.kind != Block.Para || l.end - l.start < 8) return null
+    val sp = inlineSpans(text, l).singleOrNull { it.url != null } ?: return null
+    if (text.substring(l.start, sp.start).isNotBlank() || text.substring(sp.end, l.end).isNotBlank()) return null
+    val blob = attBlob(sp.url!!)
+    if (blob == null && !webRe.matches(sp.url)) return null
+    return Media(l, sp.url, text.substring(sp.textStart, sp.textEnd), blob)
+}
+
+/** The attachments a note's text shows. */
+fun blobsIn(text: String): Set<String> =
+    if (!text.contains("(att-")) emptySet()
+    else parseMd(text).flatMap { inlineSpans(text, it) }.mapNotNull { s -> s.url?.let(::attBlob) }.toSet()
+
+fun mediaMark(name: String, file: String, image: Boolean): String =
+    (if (image) "![" else "[") + name.replace('[', '(').replace(']', ')').replace('\n', ' ').ifBlank { "File" } + "](" + file + ")"
+
+/** Puts [mark] on a line of its own at the caret, with the caret on the line after it. */
+fun insertMedia(e: Ed, mark: String): Ed {
+    val l = lineAt(parseMd(e.text), e.hi)
+    val t = e.text
+    val empty = l.kind == Block.Para && t.substring(l.start, l.end).isBlank()
+    // Inside code it goes below the block, where it can be drawn.
+    val at = if (l.inCode) parseMd(t).let { all -> all.drop(all.indexOf(l)).firstOrNull { it.kind == Block.Fence && !it.opens } ?: all.last() }.end else l.end
+    val head = if (empty) t.substring(0, l.start) else t.substring(0, at) + "\n"
+    val tail = t.substring(if (empty) l.end else at)
+    val out = head + mark + if (tail.startsWith("\n")) tail else "\n" + tail
+    return Ed(out, head.length + mark.length + 1)
+}
+
+/** Takes the line showing [blob] out of the text. */
+fun removeMedia(text: String, blob: String): String {
+    val l = parseMd(text).firstOrNull { mediaOn(text, it)?.blob == blob } ?: return text
+    return removeMedia(text.substring(0, l.start) + text.substring(minOf(l.end + 1, text.length)), blob)
 }
 
 /** The first web address in [text], as written there and as it opens. */
@@ -528,6 +597,8 @@ fun insertDivider(e: Ed): Ed {
 fun snapCaret(e: Ed, from: Int = -1): Ed {
     if (!e.caret) return e
     val l = lineAt(parseMd(e.text), e.a)
+    // A picture or file is one thing: the caret stands before it or after it.
+    if (e.a > l.start && e.a < l.end && mediaOn(e.text, l)?.blob != null) return Ed(e.text, if (from == l.end) l.start else l.end)
     if (!(l.drawnMarker && e.a < l.markerEnd)) return e
     // Moving left from the start of the text goes on to the end of the line above.
     if (from == l.markerEnd && l.start > 0) return Ed(e.text, l.start - 1)
@@ -548,6 +619,9 @@ fun mdInput(old: Ed, new: Ed): Ed {
         val d = new.a
         if (d in 0 until ot.length && ot.removeRange(d, d + 1) == new.text) {
             val l = lineAt(parseMd(ot), d)
+            if (d < l.end && mediaOn(ot, l)?.blob != null) return Ed(ot.substring(0, l.start) + ot.substring(l.end), l.start)
+            // Joining a line onto a picture would break it, so the caret only steps up to it.
+            if (ot[d] == '\n' && d == l.end && mediaOn(ot, l)?.blob != null && d + 1 < ot.length && ot[d + 1] != '\n') return Ed(ot, l.end)
             if (l.drawnMarker && d >= l.start && d < l.markerEnd) {
                 if (l.isList && l.indent.isNotEmpty()) return shiftIndent(Ed(ot, l.markerEnd), inward = false)
                 val out = ot.substring(0, l.start) + ot.substring(l.markerEnd)
@@ -562,6 +636,8 @@ fun mdInput(old: Ed, new: Ed): Ed {
             if (new.text[p] == '\n') return enter(old, p) ?: new
             // Text typed on a fence line goes onto its own line, outside the card.
             val f = lineAt(parseMd(ot), p)
+            if (mediaOn(ot, f)?.blob != null) return if (p == f.start) Ed(ot.substring(0, p) + new.text[p] + "\n" + ot.substring(p), p + 1)
+                else Ed(ot.substring(0, f.end) + "\n" + new.text[p] + ot.substring(f.end), f.end + 2)
             if (f.kind == Block.Fence && !f.opens && p == f.end) {
                 val out = ot.substring(0, p) + "\n" + new.text[p] + ot.substring(p)
                 return Ed(out, p + 2)
@@ -641,6 +717,8 @@ fun plainPreview(md: String): String {
     for (l in parseMd(md)) {
         if (l.kind == Block.Fence || l.kind == Block.Rule || (l.kind == Block.Table && l.label == "sep")) continue
         if (l.kind == Block.Code) { out.add(md.substring(l.start, l.end)); continue }
+        val media = mediaOn(md, l)
+        if (media?.blob != null) { if (!md.startsWith("!", l.start)) out.add("\uD83D\uDCCE " + media.name); continue }
         val lead = when (l.kind) {
             Block.Check -> l.indent + if (l.checked) "\u2611 " else "\u2610 "
             Block.Bullet -> l.indent + "\u2022 "

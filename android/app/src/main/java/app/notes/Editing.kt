@@ -57,6 +57,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -104,6 +107,7 @@ fun MarkdownBody(
     placeholder: String,
     @Suppress("UNUSED_PARAMETER") lineHeight: Int = 30,
     ink: Color = CardInk,
+    media: MediaHost? = null,
 ) {
     val ctx = LocalContext.current
     remember { EditorPrefs.init(ctx) }
@@ -116,9 +120,18 @@ fun MarkdownBody(
     val metricsNow by rememberUpdatedState(m)
     var focused by remember { mutableStateOf(false) }
     val focusedNow by rememberUpdatedState(focused)
-    val look = remember(value.text, value.selection, ink, m, focused) { RichText(ink, m, value.selection, lines, focused) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    var widthPx by remember { mutableStateOf(0) }
+    // Pictures, files and links that stand on their own line. A link turns back into text while the cursor is on it.
+    val media0 = remember(value.text, media == null) { if (media == null) emptyList() else lines.mapNotNull { mediaOn(value.text, it) } }
+    val shown = media0.filter { it.blob != null || !(focused && value.selection.min <= it.line.end && value.selection.max >= it.line.start) }
+        .map { Triple(it, it.blob?.let { b -> attachmentFor(media!!.noteId, b) }, value.text.startsWith("!", it.line.start + value.text.substring(it.line.start, it.line.end).indexOfFirst { c -> c != ' ' })) }
+    val heights = shown.map { (md, a, image) -> mediaHeight(md, a, image, with(density) { (if (widthPx > 0) widthPx else 900).toDp() }) }
+    val tall = remember(shown.map { it.first.line.start }, heights, density) {
+        shown.indices.associate { shown[it].first.line.start to with(density) { heights[it].toSp().value } }
+    }
+    val look = remember(value.text, value.selection, ink, m, focused, tall) { RichText(ink, m, value.selection, lines, focused, tall) }
     BasicTextField(
         value = value,
         onValueChange = { onChange(mdOnValueChange(value, it), false) },
@@ -128,6 +141,7 @@ fun MarkdownBody(
         onTextLayout = { layout = it },
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
+            .onSizeChanged { widthPx = it.width }
             .pointerInput(Unit) {
                 // A tap on a checkbox ticks it, before the text field can move the caret or open the keyboard.
                 awaitEachGesture {
@@ -163,11 +177,24 @@ fun MarkdownBody(
             }
             .drawBehind {
                 val l = layout ?: return@drawBehind
-                drawRich(l, value.text, lines, ink, m, measurer, if (focused) value.selection.start else -1)
+                drawRich(l, value.text, lines, ink, m, measurer, if (focused) value.selection.start else -1, tall.keys)
             },
         decorationBox = { inner ->
             if (value.text.isEmpty()) Text(placeholder, color = ink.copy(alpha = 0.4f), fontSize = m.size.sp, lineHeight = m.lineHeight.sp)
-            inner()
+            Box {
+                inner()
+                val lay = layout
+                if (media != null && lay != null && lay.layoutInput.text.length == value.text.length) Box(Modifier.matchParentSize()) {
+                    val seen = HashMap<String, Int>()
+                    shown.forEachIndexed { i, (md, a, image) ->
+                        val nth = seen.merge(md.url, 1, Int::plus)!!
+                        androidx.compose.runtime.key(md.url, nth) {
+                            val top = lay.getLineTop(lay.getLineForOffset(md.line.start))
+                            Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(0, top.toInt()) }.fillMaxWidth().requiredHeight(heights[i])) { MediaItem(md, a, image, media, ink, widthPx) }
+                        }
+                    }
+                }
+            }
         },
     )
 }

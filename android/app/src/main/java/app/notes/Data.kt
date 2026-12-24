@@ -34,6 +34,9 @@ data class Attachment(
     val deleted: Boolean = false, val ocr: String = "",
 ) {
     val isPdf get() = mime == "application/pdf"
+    val isImage get() = mime.startsWith("image/")
+    /** The file's name in Drive, which is also how a note's text points at it. */
+    val file get() = "att-$blob.$ext"
 }
 
 data class Version(val at: Long, val title: String, val body: String, val device: String)
@@ -183,6 +186,20 @@ class NotesDb(ctx: Context) : SQLiteOpenHelper(ctx, "notes.db", null, 7) {
         )
     }
 
+    fun isDirty(id: String): Boolean =
+        readableDatabase.rawQuery("SELECT dirty FROM notes WHERE id = ?", arrayOf(id)).use { it.moveToFirst() && it.getInt(0) == 1 }
+
+    /** Forgets where notes are in Drive, so they all go up again. Used when the Drive folder was lost or is another one. */
+    fun forgetRemote(ids: Collection<String>? = null) {
+        if (ids == null) { writableDatabase.execSQL("UPDATE notes SET drive_id = NULL, remote_mod = NULL, dirty = 1"); writableDatabase.execSQL("DELETE FROM tombstones") }
+        else ids.forEach { writableDatabase.execSQL("UPDATE notes SET drive_id = NULL, remote_mod = NULL, dirty = 1 WHERE id = ?", arrayOf(it)) }
+    }
+
+    fun trashLocal(id: String) {
+        val now = System.currentTimeMillis()
+        writableDatabase.execSQL("UPDATE notes SET trashed_at = ?, updated_at = ?, drive_id = NULL, remote_mod = NULL, dirty = 1 WHERE id = ?", arrayOf<Any?>(now, now, id))
+    }
+
     fun deleteLocalOnly(id: String) { writableDatabase.delete("notes", "id = ?", arrayOf(id)) }
 
     fun tombstones(): List<String> {
@@ -313,7 +330,51 @@ object Store {
         notes = d.allNotes()
         notebooks = d.allNotebooks()
         attachments = d.attachments()
+        covers = attachments.filter { it.isImage }.groupBy { it.noteId }.mapValues { it.value.first() }
     }
+
+    /** The first picture of each note, for its card. */
+    var covers by mutableStateOf(emptyMap<String, Attachment>())
+        private set
+
+    /** For drawing screens in tests, without a database. */
+    internal fun show(n: List<Note>, nb: List<Notebook>, a: List<Attachment> = emptyList()) { notes = n; notebooks = nb; attachments = a; covers = a.filter { it.isImage }.associateBy { it.noteId } }
+
+    /**
+     * Pictures and files belong to a note through its list of attachments. When text that shows them is copied into
+     * another note, that note gets its own entry, so deleting the first note never takes the file from the second.
+     */
+    fun adopt(id: String, body: String) {
+        val need = blobsIn(body)
+        if (need.isEmpty()) return
+        val own = attachments.filter { it.noteId == id }.map { it.blob }.toSet()
+        for (b in need - own) attachments.firstOrNull { it.blob == b }?.let {
+            db?.saveAttachment(it.copy(id = UUID.randomUUID().toString(), noteId = id, updated = System.currentTimeMillis()))
+        }
+    }
+
+    /** Gives a copied note its own hold on the first note's files that are not placed in the text. */
+    fun lend(from: String, to: String) {
+        val own = attachments.filter { it.noteId == to }.map { it.blob }.toSet()
+        attachments.filter { it.noteId == from && it.blob !in own }.forEach { db?.saveAttachment(it.copy(id = UUID.randomUUID().toString(), noteId = to, updated = System.currentTimeMillis())) }
+        changed()
+    }
+
+    /** Puts files at the end of a note's text. */
+    fun place(id: String, files: List<Attachment>) {
+        val n = get(id) ?: return
+        if (files.isEmpty()) return
+        update(n.copy(body = (listOf(n.body.trimEnd()) + files.map { mediaMark(it.name, it.file, it.isImage) }).filter { it.isNotEmpty() }.joinToString("\n") + "\n"))
+    }
+
+    /** Saves a note from outside with its own dates. Call [finish] after the last one. */
+    fun bring(n: Note, files: List<Attachment>) {
+        files.forEach { db?.saveAttachment(it) }
+        db?.save(n)
+        db?.snapshot(n, "phone", n.updatedAt)
+        files.forEach { Attach.readLater(Sync.appCtx, it) }
+    }
+    fun finish() = changed()
 
     fun get(id: String): Note? = notes.firstOrNull { it.id == id }
 
@@ -333,6 +394,7 @@ object Store {
         val saved = n.copy(updatedAt = System.currentTimeMillis())
         db?.save(saved)
         db?.snapshot(saved, "phone")
+        adopt(saved.id, saved.body)
         changed()
     }
 

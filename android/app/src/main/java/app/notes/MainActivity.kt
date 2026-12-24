@@ -54,6 +54,13 @@ class MainActivity : FragmentActivity() {
         intent.getStringExtra("screen")?.let { Nav.pending = it }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (Sync.signedIn) SyncWorker.later(this)
+    }
+
+    override fun onResume() { super.onResume(); Dates.init(this) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

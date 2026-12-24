@@ -60,8 +60,8 @@ fun snoozeChoices(now: Long = System.currentTimeMillis()): List<Pair<String, Lon
     return buildList {
         add("10 minutes" to now + 10 * 60_000L)
         add("1 hour" to now + 60 * 60_000L)
-        if (hour < 17) add("This evening, 6 PM" to at(0, 18)) else add("In 3 hours" to now + 3 * 60 * 60_000L)
-        add("Tomorrow morning, 9 AM" to at(1, 9))
+        if (hour < 17) add("This evening, " + Dates.time(18) to at(0, 18)) else add("In 3 hours" to now + 3 * 60 * 60_000L)
+        add("Tomorrow morning, " + Dates.time(9) to at(1, 9))
     }
 }
 
@@ -102,7 +102,6 @@ private fun SnoozeSheet(title: String, onPick: (Long?) -> Unit) {
         ) {
             Text("Remind me again", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(title, color = pal.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
-            val fmt = SimpleDateFormat("EEE h:mm a", Locale.getDefault())
             snoozeChoices().forEach { (label, until) ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onPick(until) }.padding(horizontal = 6.dp, vertical = 14.dp),
@@ -110,7 +109,7 @@ private fun SnoozeSheet(title: String, onPick: (Long?) -> Unit) {
                 ) {
                     Glyph(G.Bell, NotesBlue, 20.dp, false)
                     Text(label, color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 14.dp).weight(1f))
-                    Text(fmt.format(java.util.Date(until)), color = pal.muted, fontSize = 14.sp)
+                    Text(Dates.dayTime(until), color = pal.muted, fontSize = 14.sp)
                 }
             }
         }
@@ -161,9 +160,8 @@ object MorningSummary {
         val tomorrow = live.filter { it.category == RCategory.Birthday || it.category == RCategory.Anniversary }
             .filter { r -> r.next(dayEnd - 1)?.let { it < dayEnd + 86_400_000L } == true }
         if (today.isEmpty() && overdue.isEmpty() && tomorrow.isEmpty()) return
-        val time = SimpleDateFormat("h:mm a", Locale.getDefault())
         val lines = buildList {
-            today.forEach { (r, t) -> add((if (r.allDay) "Today" else time.format(java.util.Date(t))) + "  " + r.title.ifBlank { "Reminder" }) }
+            today.forEach { (r, t) -> add((if (r.allDay) "Today" else Dates.time(t)) + "  " + r.title.ifBlank { "Reminder" }) }
             if (overdue.isNotEmpty()) add("Overdue: " + overdue.joinToString(", ") { it.title.ifBlank { "Reminder" } })
             tomorrow.forEach { add("Tomorrow  " + it.title) }
         }
@@ -266,7 +264,6 @@ object CalendarImport {
 @Composable
 fun CalendarImportSheet(pal: Pal, finds: List<CalendarFind>, onDone: (Int) -> Unit) {
     var picked by remember { mutableStateOf(finds.map { it.key }.toSet()) }
-    val fmt = SimpleDateFormat("d MMMM", Locale.getDefault())
     GlassSheet(pal, onDismiss = { onDone(-1) }, scroll = false) {
         SheetTitle("Import from calendar", pal)
         if (finds.isEmpty()) {
@@ -291,7 +288,7 @@ fun CalendarImportSheet(pal: Pal, finds: List<CalendarFind>, onDone: (Int) -> Un
                     Column(Modifier.weight(1f)) {
                         Text(f.title, color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                         val d = Calendar.getInstance().apply { set(Calendar.MONTH, f.month); set(Calendar.DAY_OF_MONTH, f.day) }
-                        Text(fmt.format(d.time) + " · " + f.category.label, color = pal.muted, fontSize = 13.sp)
+                        Text(Dates.format("dMMMM", d.timeInMillis) + " · " + f.category.label, color = pal.muted, fontSize = 13.sp)
                     }
                     Box(Modifier.size(9.dp).clip(CircleShape).background(f.category.color))
                 }

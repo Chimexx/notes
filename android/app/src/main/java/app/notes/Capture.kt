@@ -134,7 +134,8 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
         scope.launch {
             val n = Store.create(null, quick = true)
             Store.update(n.copy(title = title.trim(), body = text.text, paper = paper, locked = locked, tags = tags.trim()))
-            files.forEach { Attach.add(ctx.applicationContext, it, n.id) }
+            Store.place(n.id, files.mapNotNull { Attach.add(ctx.applicationContext, it, n.id) })
+            SyncWorker.later(ctx)
             saved = true
             delay(1400)
             onDone()
@@ -197,7 +198,7 @@ private fun QuickSheet(lockOk: Boolean, onDone: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     IconBtn(G.Image, ink) { pick.launch(arrayOf("image/*")) }
-                    IconBtn(G.Clip, ink) { pick.launch(arrayOf("application/pdf")) }
+                    IconBtn(G.Clip, ink) { pick.launch(arrayOf("*/*")) }
                     IconBtn(G.Tag, if (tagsOpen || tags.isNotEmpty()) NotesBlue else ink) { tagsOpen = !tagsOpen }
                     IconBtn(G.Lock, if (locked) NotesBlue else ink.copy(alpha = if (lockOk) 1f else 0.3f)) { if (lockOk) locked = !locked }
                     val src = remember { MutableInteractionSource() }
@@ -225,8 +226,10 @@ class ShareActivity : ComponentActivity() {
         val shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
         val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: intent.getStringExtra(Intent.EXTRA_TITLE) ?: ""
         @Suppress("DEPRECATION")
-        val stream: Uri? = if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM)
-        setContent { CaptureTheme { ShareSheet(shared, subject, stream) { finish() } } }
+        val streams: List<Uri> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            (if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM)) ?: emptyList()
+        } else listOfNotNull(if (android.os.Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java) else intent.getParcelableExtra(Intent.EXTRA_STREAM))
+        setContent { CaptureTheme { ShareSheet(shared, subject, streams) { finish() } } }
         blurBehind()
     }
 }
@@ -242,13 +245,13 @@ internal fun composeShare(shared: String, subject: String, typed: String): Pair<
 }
 
 @Composable
-internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShown: Boolean = false, onDone: () -> Unit) {
+internal fun ShareSheet(shared: String, subject: String, streams: List<Uri>, startShown: Boolean = false, onDone: () -> Unit) {
     val pal = LocalPal.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val url = remember(shared) { firstUrl(shared)?.second }
     val info = rememberLinkInfo(url)
-    val headline = subject.ifBlank { shared.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }?.take(90) ?: (url ?: "Shared item") }
+    val headline = subject.ifBlank { shared.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }?.take(90) ?: when { streams.size > 1 -> "${streams.size} files"; streams.size == 1 -> remember(streams) { Attach.nameOf(ctx, streams[0]) }; else -> "Shared item" } }
     var name by remember { mutableStateOf("") }
     var addTo by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<String?>(null) }
@@ -273,7 +276,13 @@ internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShow
                 id = n.id
                 saved = "Saved to Quick notes"
             }
-            if (stream != null) Attach.add(ctx.applicationContext, stream, id)
+            if (streams.isNotEmpty()) {
+                val done = streams.mapNotNull { Attach.add(ctx.applicationContext, it, id) }
+                Store.place(id, done)
+                val lost = streams.size - done.size
+                if (lost > 0) saved = if (lost == 1) "One file is over 50 MB or could not be read" else "$lost files are over 50 MB or could not be read"
+            }
+            SyncWorker.later(ctx)
             delay(1400)
             onDone()
         }

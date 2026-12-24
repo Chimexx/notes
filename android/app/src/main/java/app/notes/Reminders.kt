@@ -109,7 +109,7 @@ data class Reminder(
 
         /** How far off the time is, for the early heads-up: "Tomorrow", "In 3 days, 5:00 PM", "In 1 hour". */
         fun leadText(minutes: Int, allDay: Boolean, at: Long): String {
-            val time = SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(at))
+            val time = Dates.time(at)
             val days = minutes / 1440
             val when_ = when {
                 minutes < 1440 -> if (minutes % 60 == 0) "In ${minutes / 60} hour${if (minutes >= 120) "s" else ""}" else "In $minutes minutes"
@@ -195,7 +195,7 @@ object Recur {
                 else if (mask == 0x7F) "Every day" else "Every " + WeekdayShort.filterIndexed { i, _ -> mask and (1 shl i) != 0 }.joinToString(", ")
             }
             Repeat.Monthly -> "Every month on the " + ordinal(a.get(Calendar.DAY_OF_MONTH))
-            Repeat.Yearly -> "Every year on " + SimpleDateFormat("d MMM", Locale.getDefault()).format(a.time)
+            Repeat.Yearly -> "Every year on " + Dates.format("dMMM", a.timeInMillis)
         }
     }
 
@@ -206,22 +206,8 @@ val WeekdayShort = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 /** "Today", "Tomorrow", "Fri 12 Mar" or "12 Mar 2028", plus the time unless it is all day. */
 fun whenText(ms: Long, allDay: Boolean, now: Long = System.currentTimeMillis()): String {
-    val c = Calendar.getInstance().apply { timeInMillis = ms }
-    val t = Calendar.getInstance().apply { timeInMillis = now }
-    val dayDiff = run {
-        val a = Calendar.getInstance().apply { timeInMillis = ms; set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0) }
-        val b = Calendar.getInstance().apply { timeInMillis = now; set(Calendar.HOUR_OF_DAY, 12); set(Calendar.MINUTE, 0) }
-        Math.round((a.timeInMillis - b.timeInMillis) / 86_400_000.0).toInt()
-    }
-    val day = when {
-        dayDiff == 0 -> "Today"
-        dayDiff == 1 -> "Tomorrow"
-        dayDiff == -1 -> "Yesterday"
-        dayDiff in 2..6 -> SimpleDateFormat("EEEE", Locale.getDefault()).format(c.time)
-        c.get(Calendar.YEAR) == t.get(Calendar.YEAR) -> SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(c.time)
-        else -> SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(c.time)
-    }
-    return if (allDay) day else "$day, " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(c.time)
+    val day = Dates.day(ms, now)
+    return if (allDay) day else day + ", " + Dates.time(ms)
 }
 
 // ---------- suggestions ----------
@@ -415,6 +401,7 @@ object Reminders {
     @Volatile var dirty = false
 
     fun init(ctx: Context) {
+        Dates.init(ctx)
         if (file != null) return
         appCtx = ctx.applicationContext
         file = File(ctx.filesDir, "reminders.json")
@@ -616,7 +603,7 @@ object ReminderAlarms {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val sub = buildList {
-            add(if (r.allDay) "Today" else SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(at)))
+            add(if (r.allDay) "Today" else Dates.time(at))
             if (r.repeat != Repeat.None) add(Recur.describe(r))
             add(r.category.label)
         }.joinToString(" · ")

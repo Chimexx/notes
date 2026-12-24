@@ -49,18 +49,7 @@ fun lineChanges(older: String, newer: String): Pair<List<String>, List<String>> 
     return added to o
 }
 
-fun whenText(at: Long): String {
-    val now = Calendar.getInstance()
-    val c = Calendar.getInstance().apply { timeInMillis = at }
-    val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at))
-    val sameDay = { a: Calendar, b: Calendar -> a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR) }
-    val yest = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
-    return when {
-        sameDay(now, c) -> "Today, $time"
-        sameDay(yest, c) -> "Yesterday, $time"
-        else -> SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(at))
-    }
-}
+fun whenText(at: Long): String = Dates.dayTime(at)
 
 /** The design's version history: what changed at the top, the list of versions in a glass sheet. */
 @Composable
@@ -105,7 +94,7 @@ fun HistoryScreen(id: String, onBack: () -> Unit) {
                 .fillMaxWidth().frosted(RoundedCornerShape(34.dp), pg, haze, base = paper, fill = pg.glassMenu).padding(start = 12.dp, end = 12.dp, top = 18.dp, bottom = 14.dp),
         ) {
             Text("Version history", color = CardInk, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp))
-            Text("Kept for 30 days on both devices", color = HistMuted, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp))
+            Text("Kept for 30 days on this phone", color = HistMuted, fontSize = 14.sp, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 10.dp))
             Column(Modifier.heightIn(max = 250.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 versions.forEachIndexed { i, v ->
                     val src = remember { MutableInteractionSource() }

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -264,11 +266,11 @@ fun TrashScreen(onBack: () -> Unit) {
 
 @Composable
 private fun SettingRow(icon: G, title: String, sub: String, pal: Pal, action: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Glyph(icon, pal.accent, 22.dp)
         Column(Modifier.weight(1f)) {
             Text(title, color = pal.text, fontWeight = FontWeight.SemiBold)
-            Text(sub, color = pal.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = pal.muted, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
         action()
     }
@@ -282,14 +284,17 @@ fun SettingsScreen(onBack: () -> Unit) {
     var mdNote by remember { androidx.compose.runtime.mutableStateOf("") }
     val importer = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris -> if (uris.isNotEmpty()) { val n = MdFiles.importFiles(context, uris); mdNote = "Imported $n ${if (n == 1) "note" else "notes"}" } }
+    ) { uris -> if (uris.isNotEmpty()) { mdNote = "Importing…"; scope.launch { mdNote = MdFiles.importFiles(context, uris).imported() } } }
+    val folderIn = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { tree -> if (tree != null) { mdNote = "Importing…"; scope.launch { mdNote = MdFiles.importFolder(context, tree).imported() } } }
     val exportScope = androidx.compose.runtime.rememberCoroutineScope()
     val exporter = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { tree ->
         if (tree != null) exportScope.launch {
-            val n = MdFiles.export(context, tree, Store.notes.filter { it.trashedAt == null })
-            mdNote = "Exported $n ${if (n == 1) "note" else "notes"}"
+            mdNote = "Exporting…"
+            mdNote = MdFiles.export(context, tree, Store.notes.filter { it.trashedAt == null }).exported()
         }
     }
     Box(Modifier.fillMaxSize().background(pal.screen)) {
@@ -306,12 +311,16 @@ fun SettingsScreen(onBack: () -> Unit) {
                     SettingRow(G.Close, "Sign out", "Your notes stay on this phone", pal) { SmallPill("Sign out", pal) { Sync.signOut(context) } }
                 }
             }
-            Text("Markdown files", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
+            Text("Import and export", color = pal.muted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 6.dp))
             Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(pal.card).padding(horizontal = 16.dp, vertical = 6.dp)) {
-                SettingRow(G.Down, "Import", mdNote.ifBlank { "Bring in .md or .txt files as notes" }, pal) {
-                    SmallPill("Choose files", pal) { importer.launch(arrayOf("text/markdown", "text/plain", "text/*", "application/octet-stream")) }
+                if (mdNote.isNotEmpty()) Text(mdNote, color = pal.text, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(pal.btnSoft).padding(horizontal = 14.dp, vertical = 10.dp))
+                SettingRow(G.Folder, "Import a folder", "An Obsidian vault or any folder of Markdown files, with its pictures", pal) {
+                    SmallPill("Choose", pal) { folderIn.launch(null) }
                 }
-                SettingRow(G.Up, "Export all notes", "One .md file per note, into a folder you pick", pal) {
+                SettingRow(G.Down, "Import files", "Single .md or .txt files", pal) {
+                    SmallPill("Choose", pal) { importer.launch(arrayOf("text/markdown", "text/plain", "text/*", "application/octet-stream")) }
+                }
+                SettingRow(G.Up, "Export all notes", "A folder of Markdown files with pictures, files, tags and dates. Opens in Obsidian and similar apps. Locked notes are included and readable.", pal) {
                     SmallPill("Export", pal) { Gate.require("Export all notes") { exporter.launch(null) } }
                 }
             }
@@ -321,14 +330,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                 SettingRow(G.Bell, "Morning summary", "Today's reminders and tomorrow's birthdays, each morning", pal) {
                     ToggleSwitch(MorningSummary.on, pal) { MorningSummary.set(context, on = it) }
                 }
-                if (MorningSummary.on) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (MorningSummary.on) Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(6, 7, 8, 9, 10).forEach { h ->
                         val on = MorningSummary.hour == h
                         Box(
                             Modifier.height(36.dp).clip(RoundedCornerShape(18.dp)).background(if (on) NotesBlue else pal.btn)
                                 .clickable { MorningSummary.set(context, hour = h) }.padding(horizontal = 12.dp),
                             contentAlignment = Alignment.Center,
-                        ) { Text("$h AM", color = if (on) Color.White else pal.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                        ) { Text(Dates.time(h), color = if (on) Color.White else pal.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
                     }
                 }
             }

@@ -89,6 +89,8 @@ class RichText(
     private val lines: List<MdLine>,
     /** Marks show only while someone is writing here. A note that was just opened shows none. */
     private val focused: Boolean = true,
+    /** Lines drawn as a picture or card: where they start, and how tall they are in sp. */
+    private val tall: Map<Int, Float> = emptyMap(),
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val s = text.text
@@ -110,6 +112,13 @@ class RichText(
         for ((i, l) in lines.withIndex()) {
             val pEnd = if (i < lines.size - 1) l.end + 1 else l.end
             val onLine = near(l.start, l.end)
+            val room = tall[l.start]
+            if (room != null) {
+                // The line keeps its text, unseen, and makes room for what is drawn over it.
+                b.addStyle(ParagraphStyle(lineHeight = room.sp, lineHeightStyle = centered), l.start, pEnd)
+                b.addStyle(hidden, l.start, l.end)
+                continue
+            }
             if (pEnd > l.start) {
                 val ps = when (l.kind) {
                     Block.Check, Block.Bullet, Block.Number -> ParagraphStyle(textIndent = TextIndent(m.listIndent(l).sp, m.listIndent(l).sp), lineHeight = m.lineHeight.sp, lineHeightStyle = centered)
@@ -190,7 +199,7 @@ class RichText(
  * Everything drawn around the text: code block cards, the faint ruled lines, quote bars, dividers,
  * checkboxes, bullets and list numbers.
  */
-fun DrawScope.drawRich(lay: TextLayoutResult, text: String, lines: List<MdLine>, ink: Color, m: Metrics, measurer: TextMeasurer, caret: Int) {
+fun DrawScope.drawRich(lay: TextLayoutResult, text: String, lines: List<MdLine>, ink: Color, m: Metrics, measurer: TextMeasurer, caret: Int, tall: Set<Int> = emptySet()) {
     if (lay.layoutInput.text.length != text.length || lines.isEmpty() || lines.last().end != text.length) return
     val numbers = listNumbers(lines)
     val codeRows = HashSet<Int>()
@@ -202,7 +211,7 @@ fun DrawScope.drawRich(lay: TextLayoutResult, text: String, lines: List<MdLine>,
     for ((i, l) in lines.withIndex()) {
         val first = lay.getLineForOffset(l.start)
         val last = lay.getLineForOffset(l.end)
-        if (l.inCode || l.kind == Block.Table) for (r in first..last) codeRows.add(r)
+        if (l.inCode || l.kind == Block.Table || l.start in tall) for (r in first..last) codeRows.add(r)
         if (l.kind == Block.Table) {
             if (l.label == "head") tableTop = lay.getLineTop(first)
             val next = lines.getOrNull(i + 1)

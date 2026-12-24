@@ -22,6 +22,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.io.File
 import java.util.UUID
 import kotlin.coroutines.resume
 
@@ -117,8 +118,10 @@ object Sync {
         }
     }
 
-    suspend fun syncNow(ctx: Context) {
-        if (!signedIn) return
+    /** Returns whether everything went through. */
+    suspend fun syncNow(ctx: Context): Boolean {
+        if (!signedIn) return false
+        var ok = false
         mutex.withLock {
             withContext(Dispatchers.IO) {
                 syncing = true
@@ -129,7 +132,8 @@ object Sync {
                         is TokenResult.Ok -> {
                             if (t.email != null && email == null) email = t.email
                             cycle(DriveApi(t.token))
-                            status = "Synced " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                            status = "Synced " + Dates.time(System.currentTimeMillis())
+                            ok = true
                         }
                     }
                 } catch (e: AuthExpired) {
@@ -142,41 +146,78 @@ object Sync {
                 }
             }
         }
+        return ok
     }
 
-    private fun cycle(api: DriveApi) {
+    private fun cycle(api: DriveApi, again: Boolean = false) {
         val db = Store.database()
+        val keep = appCtx.getSharedPreferences("sync_keep", Context.MODE_PRIVATE)
         var folder = prefs.getString("folder", null)
-        if (folder == null) { folder = api.folderId(); prefs.edit().putString("folder", folder).apply() }
+        if (folder == null) {
+            folder = api.folderId()
+            // Another folder than last time (it was deleted, or this is another account): send everything to the new one.
+            val last = keep.getString("folder", null)
+            if (last != null && last != folder) db.forgetRemote()
+        }
+        prefs.edit().putString("folder", folder).apply()
+        keep.edit().putString("folder", folder).apply()
         val remote = try { api.list(folder) } catch (e: java.io.IOException) {
-            if (e.message?.contains("404") == true) { prefs.edit().remove("folder").apply(); throw e } else throw e
+            if (e.message?.contains("404") == true) prefs.edit().remove("folder").apply()
+            throw e
         }
         val byName = remote.associateBy { it.name }
 
+        // 0. notes whose files are not there any more. First make sure it is not the folder itself that is gone.
+        val before = db.syncRows()
+        val gone = before.filter { (id, row) -> row.driveId != null && !row.dirty && byName["$id.md"] == null }
+        if (gone.isNotEmpty() && !api.alive(folder)) {
+            prefs.edit().remove("folder").apply()
+            if (again) throw java.io.IOException("The Notes folder in Drive could not be opened")
+            return cycle(api, again = true)
+        }
+        val synced = before.count { it.value.driveId != null }
+        val here = db.allNotes().associateBy { it.id }
+        for (id in gone.keys) {
+            val n = here[id] ?: continue
+            when (planGone(n.trashedAt != null, n.title.isBlank() && n.body.isBlank(), gone.size, synced)) {
+                Gone.Delete -> db.deleteLocalOnly(id)
+                Gone.Trash -> db.trashLocal(id)
+                Gone.Reupload -> db.forgetRemote(listOf(id))
+            }
+        }
+
         // 1. deletions made on this device
-        for (driveId in db.tombstones()) { api.delete(driveId); db.clearTombstone(driveId) }
+        val dead = db.tombstones()
+        for (driveId in dead) { api.delete(driveId); db.clearTombstone(driveId) }
 
         // 2. pull
+        val copies = ArrayList<Note>()
         val meta = db.syncRows()
         for (rf in remote) {
             if (!rf.name.endsWith(".md")) continue
             val id = rf.name.removeSuffix(".md")
             val row = meta[id]
+            // Deleted here a moment ago: its file is in this list, but no longer in Drive.
+            if (rf.id in dead || (row == null && before[id] != null)) continue
             if (row != null && row.remoteMod == rf.modified) continue
             val note = NoteFile.parse(id, api.download(rf.id)) ?: continue
-            if (row == null || !row.dirty) {
-                db.saveFromRemote(note, rf.id, rf.modified)
-            } else {
-                // both sides changed: keep this device's version, save the other one as a copy
-                val copy = note.copy(id = UUID.randomUUID().toString(), title = note.title.ifBlank { "Untitled" } + " (other device)")
-                db.saveFromRemote(copy, null, null, dirty = true)
-                db.markRemoteInfo(id, rf.id, rf.modified)
+            // Asked again now: the note may have been edited while its file was downloading.
+            val mine = if (row != null && db.isDirty(id)) db.allNotes().firstOrNull { it.id == id } else null
+            when {
+                mine == null -> db.saveFromRemote(note, rf.id, rf.modified)
+                // The same words on both sides are not a conflict; the newer one's folder, colour and so on win.
+                mine.title == note.title && mine.body.trimEnd() == note.body.trimEnd() ->
+                    if (note.updatedAt >= mine.updatedAt) db.saveFromRemote(note, rf.id, rf.modified) else db.markRemoteInfo(id, rf.id, rf.modified)
+                else -> {
+                    // both sides changed: keep this device's version, save the other one as a copy
+                    val copy = note.copy(id = UUID.randomUUID().toString(), title = note.title.ifBlank { "Untitled" } + " (other device)")
+                    db.saveFromRemote(copy, null, null, dirty = true)
+                    copies.add(copy)
+                    db.markRemoteInfo(id, rf.id, rf.modified)
+                }
             }
         }
-        // 3. notes removed on another device
-        for ((id, row) in meta) {
-            if (row.driveId != null && !row.dirty && byName["$id.md"] == null) db.deleteLocalOnly(id)
-        }
+        copies.forEach { Store.adopt(it.id, it.body) }
         // 4. push
         val liveNames = HashSet(byName.keys)
         for (n in db.dirtyNotes()) {
@@ -197,12 +238,17 @@ object Sync {
 
     /** The full file of a picture or PDF that so far only has its thumbnail on this device. */
     suspend fun fetchFull(a: Attachment): Boolean = withContext(Dispatchers.IO) {
+        if (Attach.fullFile(appCtx, a).exists()) return@withContext true
         try {
             val t = GoogleAuth.token(appCtx) as? TokenResult.Ok ?: return@withContext false
             val api = DriveApi(t.token)
             val folder = prefs.getString("folder", null) ?: return@withContext false
             val rf = api.list(folder).firstOrNull { it.name == Attach.remoteFull(a) } ?: return@withContext false
-            Attach.fullFile(appCtx, a).writeBytes(api.downloadBytes(rf.id))
+            // Through a temporary file, so a broken download never looks like the real thing.
+            val out = Attach.fullFile(appCtx, a)
+            val tmp = File(out.path + ".part")
+            tmp.writeBytes(api.downloadBytes(rf.id))
+            tmp.renameTo(out)
             true
         } catch (e: Exception) { false }
     }

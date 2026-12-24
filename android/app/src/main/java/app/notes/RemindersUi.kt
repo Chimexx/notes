@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -474,8 +475,8 @@ fun ReminderEditor(pal: Pal, initial: Reminder, isNew: Boolean, onSave: (Reminde
                 color = if (past) pal.danger else pal.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp),
             )
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                PickButton(G.Cal, SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(java.util.Date(at)), picker == "date", pal) { picker = if (picker == "date") "" else "date" }
-                if (!allDay) PickButton(G.Clock, SimpleDateFormat("h:mm a", Locale.getDefault()).format(java.util.Date(at)), picker == "time", pal) { picker = if (picker == "time") "" else "time" }
+                PickButton(G.Cal, Dates.day(at), picker == "date", pal) { picker = if (picker == "date") "" else "date" }
+                if (!allDay) PickButton(G.Clock, Dates.time(at), picker == "time", pal) { picker = if (picker == "time") "" else "time" }
             }
             // All day gets its own row so it never has to squeeze in beside the date and time.
             Row(
@@ -598,46 +599,81 @@ fun ToggleSwitch(on: Boolean, pal: Pal, onChange: (Boolean) -> Unit) {
     ) { Box(Modifier.offset(x = x).size(20.dp).clip(CircleShape).background(Color.White)) }
 }
 
-/** A month at a time; today has a ring, the chosen day is filled. Monday first. */
+private fun sameDay(a: Calendar, b: Calendar) = a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
+
+/**
+ * A month of days, starting on the phone's own first day of the week. Tapping the month's name opens the months and
+ * years, so a far-off birthday takes three taps. Shortcuts cover the days people pick most.
+ */
 @Composable
 fun CalendarPicker(selected: Long, pal: Pal, onPick: (Int, Int, Int) -> Unit) {
     val sel = Calendar.getInstance().apply { timeInMillis = selected }
-    var month by remember { mutableStateOf(Calendar.getInstance().apply { timeInMillis = selected; set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis) }
+    fun first(ms: Long) = Calendar.getInstance().apply { timeInMillis = ms; set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 12) }.timeInMillis
+    var month by remember { mutableLongStateOf(first(selected)) }
+    var years by remember { mutableStateOf(false) }
+    // Follows a day picked elsewhere, such as a suggestion.
+    LaunchedEffect(selected) { month = first(selected) }
     val m = Calendar.getInstance().apply { timeInMillis = month }
     val today = Calendar.getInstance()
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(SimpleDateFormat("MMMM yyyy", Locale.getDefault()).format(m.time), color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 4.dp))
-            IconBtn(G.ChevL, pal.text, size = 20.dp) { month = (m.clone() as Calendar).apply { add(Calendar.MONTH, -1) }.timeInMillis }
-            IconBtn(G.ChevR, pal.text, size = 20.dp) { month = (m.clone() as Calendar).apply { add(Calendar.MONTH, 1) }.timeInMillis }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            listOf("M", "T", "W", "T", "F", "S", "S").forEach {
-                Text(it, color = pal.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+    fun move(field: Int, by: Int) { month = (m.clone() as Calendar).apply { add(field, by) }.timeInMillis }
+    fun pick(c: Calendar) = onPick(c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH))
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        LazyRow(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val quick = listOf("Today" to 0, "Tomorrow" to 1, "In 2 days" to 2, "Next week" to 7)
+            items(quick) { (label, days) ->
+                val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, days) }
+                Chip(label, sameDay(c, sel), pal, null) { pick(c) }
             }
         }
-        val lead = (m.get(Calendar.DAY_OF_WEEK) + 5) % 7
-        val count = m.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val rows = (lead + count + 6) / 7
-        for (row in 0 until rows) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).height(44.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { years = !years }.padding(start = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(if (years) "${m.get(Calendar.YEAR)}" else Dates.month(month), color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Box(Modifier.graphicsLayer { rotationZ = if (years) -90f else 90f }) { Glyph(G.ChevR, NotesBlue, 15.dp, false) }
+            }
+            IconBtn(G.ChevL, pal.text, size = 20.dp) { move(if (years) Calendar.YEAR else Calendar.MONTH, -1) }
+            IconBtn(G.ChevR, pal.text, size = 20.dp) { move(if (years) Calendar.YEAR else Calendar.MONTH, 1) }
+        }
+        if (years) for (row in 0 until 4) Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (col in 0 until 3) {
+                val k = row * 3 + col
+                val c = (m.clone() as Calendar).apply { set(Calendar.MONTH, k) }
+                val on = sel.get(Calendar.YEAR) == m.get(Calendar.YEAR) && sel.get(Calendar.MONTH) == k
+                Box(
+                    Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (on) NotesBlue else Color.Transparent)
+                        .clickable { month = c.timeInMillis; years = false },
+                    contentAlignment = Alignment.Center,
+                ) { Text(Dates.format("LLL", c.timeInMillis), color = if (on) Color.White else pal.text, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+            }
+        } else {
+            val start = m.firstDayOfWeek
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                for (k in 0 until 7) {
+                    val c = Calendar.getInstance().apply { set(Calendar.DAY_OF_WEEK, (start - 1 + k) % 7 + 1) }
+                    Text(Dates.format("ccccc", c.timeInMillis), color = pal.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                }
+            }
+            val lead = (m.get(Calendar.DAY_OF_WEEK) - start + 7) % 7
+            val count = m.getActualMaximum(Calendar.DAY_OF_MONTH)
+            // Always six rows, so the buttons below do not jump from month to month.
+            for (row in 0 until 6) Row(Modifier.fillMaxWidth()) {
                 for (col in 0 until 7) {
                     val d = row * 7 + col - lead + 1
-                    Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).height(42.dp), contentAlignment = Alignment.Center) {
                         if (d in 1..count) {
-                            val isSel = sel.get(Calendar.YEAR) == m.get(Calendar.YEAR) && sel.get(Calendar.MONTH) == m.get(Calendar.MONTH) && sel.get(Calendar.DAY_OF_MONTH) == d
-                            val isToday = today.get(Calendar.YEAR) == m.get(Calendar.YEAR) && today.get(Calendar.MONTH) == m.get(Calendar.MONTH) && today.get(Calendar.DAY_OF_MONTH) == d
-                            val isPast = Calendar.getInstance().apply { timeInMillis = month; set(Calendar.DAY_OF_MONTH, d); set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59) }.timeInMillis < today.timeInMillis
+                            val c = (m.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, d) }
+                            val isSel = sameDay(c, sel)
+                            val isToday = sameDay(c, today)
                             Box(
-                                Modifier.size(36.dp).clip(CircleShape)
-                                    .background(if (isSel) NotesBlue else Color.Transparent)
-                                    .border(1.5.dp, if (isToday && !isSel) NotesBlue else Color.Transparent, CircleShape)
-                                    .clickable { onPick(m.get(Calendar.YEAR), m.get(Calendar.MONTH), d) },
+                                Modifier.size(38.dp).clip(CircleShape).background(if (isSel) NotesBlue else if (isToday) NotesBlue.copy(alpha = 0.16f) else Color.Transparent)
+                                    .clickable { pick(c) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    "$d", fontSize = 15.sp, fontWeight = if (isSel || isToday) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = when { isSel -> Color.White; isPast -> pal.muted.copy(alpha = 0.6f); else -> pal.text },
+                                    "$d", fontSize = 16.sp, fontWeight = if (isSel || isToday) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = when { isSel -> Color.White; isToday -> NotesBlue; c.before(today) -> pal.muted.copy(alpha = 0.55f); else -> pal.text },
                                 )
                             }
                         }
@@ -648,36 +684,28 @@ fun CalendarPicker(selected: Long, pal: Pal, onPick: (Int, Int, Int) -> Unit) {
     }
 }
 
-/** Hour and minute wheels with an AM/PM switch, and common times one tap away. */
+/** Hour and minute wheels on one band, with AM and PM only on a 12-hour phone, and common times one tap away. */
 @Composable
 fun TimePicker(selected: Long, pal: Pal, onPick: (Int, Int) -> Unit) {
     val c = Calendar.getInstance().apply { timeInMillis = selected }
-    val h24 = c.get(Calendar.HOUR_OF_DAY)
+    val h = c.get(Calendar.HOUR_OF_DAY)
     val min = c.get(Calendar.MINUTE)
-    val pm = h24 >= 12
-    val h12 = if (h24 % 12 == 0) 12 else h24 % 12
-    fun emit(h: Int, m: Int, isPm: Boolean) = onPick((h % 12) + if (isPm) 12 else 0, m)
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Wheel((1..12).toList(), h12, pal, Modifier.width(70.dp), label = { "$it" }) { emit(it, min, pm) }
-            Text(":", color = pal.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 4.dp))
-            Wheel((0..59).toList(), min, pal, Modifier.width(70.dp), label = { "%02d".format(it) }) { emit(h12, it, pm) }
-            Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("AM" to false, "PM" to true).forEach { (t, v) ->
-                    Box(
-                        Modifier.size(width = 54.dp, height = 36.dp).clip(RoundedCornerShape(12.dp))
-                            .background(if (pm == v) NotesBlue else if (pal.dark) Color(0x24FFFFFF) else Color.White)
-                            .clickable { emit(h12, min, v) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(t, color = if (pm == v) Color.White else pal.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold) }
-                }
+    val pm = h >= 12
+    val names = remember { java.text.DateFormatSymbols.getInstance().amPmStrings }
+    fun from12(x: Int, isPm: Boolean) = (x % 12) + if (isPm) 12 else 0
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(44.dp).clip(RoundedCornerShape(14.dp)).background(NotesBlue.copy(alpha = if (pal.dark) 0.22f else 0.11f)))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                if (Dates.h24) Wheel((0..23).toList(), h, pal, Modifier.width(76.dp), label = { "%02d".format(it) }) { onPick(it, min) }
+                else Wheel((1..12).toList(), if (h % 12 == 0) 12 else h % 12, pal, Modifier.width(76.dp), label = { "$it" }) { onPick(from12(it, pm), min) }
+                Text(":", color = pal.text, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 2.dp))
+                Wheel((0..59).toList(), min, pal, Modifier.width(76.dp), label = { "%02d".format(it) }) { onPick(h, it) }
+                if (!Dates.h24) Wheel(listOf(false, true), pm, pal, Modifier.width(76.dp), label = { names[if (it) 1 else 0].uppercase() }) { onPick(from12(h, it), min) }
             }
         }
-        LazyRow(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf(9 to 0, 12 to 0, 15 to 0, 18 to 0, 21 to 0)) { (h, m) ->
-                val label = (if (h % 12 == 0) 12 else h % 12).toString() + (if (h < 12) " AM" else " PM")
-                Chip(label, h24 == h && min == m, pal, null) { onPick(h, m) }
-            }
+        LazyRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf(7, 9, 12, 15, 18, 21)) { x -> Chip(Dates.time(x), h == x && min == 0, pal, null) { onPick(x, 0) } }
         }
     }
 }
@@ -685,7 +713,7 @@ fun TimePicker(selected: Long, pal: Pal, onPick: (Int, Int) -> Unit) {
 /** A scrolling column of values that settles on one; the middle row is the choice. */
 @Composable
 private fun <T> Wheel(values: List<T>, value: T, pal: Pal, modifier: Modifier, label: (T) -> String, onPick: (T) -> Unit) {
-    val itemH = 40.dp
+    val itemH = 44.dp
     val start = values.indexOf(value).coerceAtLeast(0)
     val state = rememberLazyListState(initialFirstVisibleItemIndex = start)
     val fling = rememberSnapFlingBehavior(lazyListState = state)
@@ -704,7 +732,6 @@ private fun <T> Wheel(values: List<T>, value: T, pal: Pal, modifier: Modifier, l
         }
     }
     Box(modifier.height(itemH * 3), contentAlignment = Alignment.Center) {
-        Box(Modifier.fillMaxWidth().height(itemH).clip(RoundedCornerShape(12.dp)).background(NotesBlue.copy(alpha = if (pal.dark) 0.25f else 0.12f)))
         LazyColumn(state = state, flingBehavior = fling, contentPadding = PaddingValues(vertical = itemH), modifier = Modifier.fillMaxSize()) {
             items(values.size) { i ->
                 val center = state.firstVisibleItemIndex + if (state.firstVisibleItemScrollOffset > halfPx) 1 else 0

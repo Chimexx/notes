@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -60,10 +61,10 @@ fun rememberThumb(a: Attachment): ImageBitmap? {
     return bmp
 }
 
-/** The pictures and PDFs on a note: thumbnails and PDF chips in a row. */
+/** Pictures and files that are on the note but not placed in its text, in a row above it. */
 @Composable
-fun AttachmentRow(noteId: String, ink: Color = CardInk, onOpen: (Attachment) -> Unit) {
-    val items = Store.attachments.filter { it.noteId == noteId }
+fun AttachmentRow(noteId: String, ink: Color = CardInk, inText: Set<String> = emptySet(), onOpen: (Attachment) -> Unit) {
+    val items = Store.attachments.filter { it.noteId == noteId && it.blob !in inText }
     if (items.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().padding(bottom = 14.dp).horizontalScroll(rememberScrollState()),
@@ -71,24 +72,11 @@ fun AttachmentRow(noteId: String, ink: Color = CardInk, onOpen: (Attachment) -> 
     ) {
         items.forEach { a ->
             val src = remember { MutableInteractionSource() }
-            if (a.isPdf) {
-                Row(
-                    Modifier.height(64.dp).pressScale(src).clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = 0.08f))
-                        .clickable(interactionSource = src, indication = null) { onOpen(a) }.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(Modifier.size(width = 38.dp, height = 44.dp).clip(RoundedCornerShape(8.dp)).background(LabelColors[0]), contentAlignment = Alignment.Center) {
-                        Text("PDF", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Column(Modifier.width(150.dp)) {
-                        Text(a.name, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${a.pages} ${if (a.pages == 1) "page" else "pages"}, ${Attach.formatSize(a.size)}", color = ink.copy(alpha = 0.7f), fontSize = 12.sp)
-                    }
-                }
-            } else {
+            if (!a.isImage) FileCard(a.name, fileLine(a), a.ext, ink, Modifier.width(230.dp)) { onOpen(a) }
+            else {
                 val bmp = rememberThumb(a)
                 Box(
-                    Modifier.size(width = 112.dp, height = 84.dp).pressScale(src).clip(RoundedCornerShape(14.dp)).background(Color(0x14000000))
+                    Modifier.size(width = 112.dp, height = FileCardHeight + 20.dp).pressScale(src).clip(RoundedCornerShape(14.dp)).background(ink.copy(alpha = 0.08f))
                         .clickable(interactionSource = src, indication = null) { onOpen(a) },
                 ) { if (bmp != null) Image(bmp, a.name, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             }
@@ -104,12 +92,15 @@ fun AttachmentViewer(a: Attachment, onClose: () -> Unit, onRemove: () -> Unit) {
         BackHandler(onBack = onClose)
         var ready by remember(a.id) { mutableStateOf(Attach.fullFile(ctx, a).exists()) }
         var failed by remember(a.id) { mutableStateOf(false) }
+        var say by remember(a.id) { mutableStateOf("") }
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         LaunchedEffect(a.id) { if (!ready) { if (Sync.fetchFull(a)) ready = true else failed = true } }
         Box(Modifier.fillMaxSize().background(Color(0xEB0B0E13))) {
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconBtn(G.Back, Color.White, onClick = onClose)
                     Text(a.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    IconBtn(G.Share, Color.White) { scope.launch { if (!Attach.hand(ctx, a, share = true)) say = "Could not share this file" } }
                     IconBtn(G.Trash, Color.White, onClick = onRemove)
                 }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -119,6 +110,12 @@ fun AttachmentViewer(a: Attachment, onClose: () -> Unit, onRemove: () -> Unit) {
                             val th = rememberThumb(a)
                             if (th != null) Image(th, a.name, Modifier.fillMaxSize().padding(16.dp), contentScale = ContentScale.Fit)
                             Text("Downloading…", color = Color.White, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 30.dp))
+                        }
+                        !a.isPdf && !a.isImage -> Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(30.dp)) {
+                            FileTile(a.ext, big = true)
+                            Text(a.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            Text(say.ifEmpty { fileLine(a) }, color = Color(0xFFB9C1CE), fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            PrimaryPill("Open", { scope.launch { if (!Attach.hand(ctx, a, share = false)) say = "No app on this phone opens this kind of file" } })
                         }
                         a.isPdf -> PdfPages(Attach.fullFile(ctx, a))
                         else -> {
