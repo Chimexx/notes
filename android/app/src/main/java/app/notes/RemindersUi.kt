@@ -651,8 +651,8 @@ fun CalendarPicker(selected: Long, pal: Pal, onPick: (Int, Int, Int) -> Unit) {
             val start = m.firstDayOfWeek
             Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
                 for (k in 0 until 7) {
-                    val c = Calendar.getInstance().apply { set(Calendar.DAY_OF_WEEK, (start - 1 + k) % 7 + 1) }
-                    Text(Dates.format("ccccc", c.timeInMillis), color = pal.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    val day = java.time.DayOfWeek.of((start + k + 5) % 7 + 1).getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, Locale.getDefault())
+                    Text(day, color = pal.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 }
             }
             val lead = (m.get(Calendar.DAY_OF_WEEK) - start + 7) % 7
