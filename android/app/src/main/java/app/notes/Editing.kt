@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -113,7 +114,8 @@ fun MarkdownBody(
     val lines = remember(value.text) { parseMd(value.text) }
     val linesNow by rememberUpdatedState(lines)
     val metricsNow by rememberUpdatedState(m)
-    val look = remember(value.text, value.selection, ink, m) { RichText(ink, m, value.selection, lines) }
+    var focused by remember { mutableStateOf(false) }
+    val look = remember(value.text, value.selection, ink, m, focused) { RichText(ink, m, value.selection, lines, focused) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     BasicTextField(
@@ -124,6 +126,7 @@ fun MarkdownBody(
         visualTransformation = look,
         onTextLayout = { layout = it },
         modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
             .pointerInput(Unit) {
                 // A tap on a checkbox ticks it, before the text field can move the caret or open the keyboard.
                 awaitEachGesture {
@@ -143,7 +146,7 @@ fun MarkdownBody(
             }
             .drawBehind {
                 val l = layout ?: return@drawBehind
-                drawRich(l, value.text, lines, ink, m, measurer, value.selection.start)
+                drawRich(l, value.text, lines, ink, m, measurer, if (focused) value.selection.start else -1)
             },
         decorationBox = { inner ->
             if (value.text.isEmpty()) Text(placeholder, color = ink.copy(alpha = 0.4f), fontSize = m.size.sp, lineHeight = m.lineHeight.sp)

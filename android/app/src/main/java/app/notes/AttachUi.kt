@@ -62,7 +62,7 @@ fun rememberThumb(a: Attachment): ImageBitmap? {
 
 /** The pictures and PDFs on a note: thumbnails and PDF chips in a row. */
 @Composable
-fun AttachmentRow(noteId: String, onOpen: (Attachment) -> Unit) {
+fun AttachmentRow(noteId: String, ink: Color = CardInk, onOpen: (Attachment) -> Unit) {
     val items = Store.attachments.filter { it.noteId == noteId }
     if (items.isEmpty()) return
     Row(
@@ -73,7 +73,7 @@ fun AttachmentRow(noteId: String, onOpen: (Attachment) -> Unit) {
             val src = remember { MutableInteractionSource() }
             if (a.isPdf) {
                 Row(
-                    Modifier.height(64.dp).pressScale(src).clip(RoundedCornerShape(16.dp)).background(Color(0x14000000))
+                    Modifier.height(64.dp).pressScale(src).clip(RoundedCornerShape(16.dp)).background(ink.copy(alpha = 0.08f))
                         .clickable(interactionSource = src, indication = null) { onOpen(a) }.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -81,8 +81,8 @@ fun AttachmentRow(noteId: String, onOpen: (Attachment) -> Unit) {
                         Text("PDF", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Column(Modifier.width(150.dp)) {
-                        Text(a.name, color = CardInk, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${a.pages} ${if (a.pages == 1) "page" else "pages"}, ${Attach.formatSize(a.size)}", color = Color(0xFF48525F), fontSize = 12.sp)
+                        Text(a.name, color = ink, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${a.pages} ${if (a.pages == 1) "page" else "pages"}, ${Attach.formatSize(a.size)}", color = ink.copy(alpha = 0.7f), fontSize = 12.sp)
                     }
                 }
             } else {
