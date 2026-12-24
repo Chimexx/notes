@@ -285,10 +285,16 @@ final class NoteTextView: NSTextView {
         pasteAsPlainText(sender)
     }
 
-    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + (onFiles == nil ? [] : [.fileURL]) }
-    private func holdsFiles(_ s: NSDraggingInfo) -> Bool {
-        onFiles != nil && s.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    /// A plain text view turns Paste off when there are no words to paste, which also stops Command-V for a picture.
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(paste(_:)), onFiles != nil, isEditable, Notes.holdsFiles(.general) { return true }
+        return super.validateUserInterfaceItem(item)
     }
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+        super.acceptableDragTypes + (onFiles == nil ? [] : [.fileURL] + pastedKinds.map { $0.type })
+    }
+    private func holdsFiles(_ s: NSDraggingInfo) -> Bool { onFiles != nil && Notes.holdsFiles(s.draggingPasteboard) }
     override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { holdsFiles(s) ? .copy : super.draggingEntered(s) }
     override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation {
         guard holdsFiles(s) else { return super.draggingUpdated(s) }
@@ -730,7 +736,7 @@ struct FormatToolbar: View {
 
     private func tool(_ g: G, _ help: String, on: Bool, enabled: Bool = true, action: @escaping () -> Void) -> some View {
         IconButton(g: g, tint: on ? Palette.blue : Palette.paperInk.opacity(enabled ? 1 : 0.3), size: 19,
-                   selected: on ? Palette.blue.opacity(0.14) : nil, help: help, action: action)
+                   selected: on ? Palette.blue.opacity(0.14) : nil, help: help, box: 36, action: action)
             .disabled(!enabled)
     }
 

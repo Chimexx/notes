@@ -106,7 +106,7 @@ struct ContentView: View {
         .background(WindowChrome())
         .ignoresSafeArea()
         .preferredColorScheme(theme.scheme)
-        .frame(minWidth: 960, minHeight: 600)
+        .frame(minWidth: 1000, minHeight: 600 - titleRow)   // the title row is added by the window
         .onChange(of: remindersNav.open) { open in
             if open { openId = nil; section = .reminders; remindersNav.open = false }
         }
@@ -719,7 +719,7 @@ struct Library: View {
                 .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 if section != .trash { NewNoteButton(action: create) }
             }
-            .frame(height: titleRow).padding(.top, 4).padding(.trailing, 30)
+            .frame(height: titleRow).padding(.trailing, 30)
             ColorDots(selected: $colorFilter).padding(.top, 12).padding(.bottom, 8).padding(.trailing, 30)
 
             if !query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -1221,6 +1221,7 @@ struct EditorView: View {
     @ObservedObject var store: Store
     let id: String
     let onClose: () -> Void
+    @Local private var pasteKeys = PasteKeys()
     @Local private var title = ""
     @Local private var bodyText = ""
     @Local private var loaded = false
@@ -1329,6 +1330,7 @@ struct EditorView: View {
     private var editorBody: some View {
         let n = note
         let paper = Palette.editorPaper[(n?.paper ?? 0) % Palette.editorPaper.count]
+        let _ = pasteKeys.set({ [weak actions] in actions?.textView?.window }) { attach($0) }
         return HStack(spacing: 0) {
             VStack(spacing: 0) {
                 // The bar gives up buttons (into its Aa menu) before it pushes the side columns out of the window.
@@ -1337,7 +1339,7 @@ struct EditorView: View {
                     FormatToolbar(actions: actions, compact: true, onImage: attachFiles)
                     FormatToolbar(actions: actions, compact: true, mini: true, onImage: attachFiles)
                 }
-                .padding(.leading, 22).padding(.trailing, 56).frame(height: titleRow)
+                .padding(.leading, 16).padding(.trailing, 50).frame(height: titleRow)
                 TextField("Title", text: $title)
                     .textFieldStyle(.plain)
                     .font(.system(size: 32, weight: .bold))
@@ -1370,8 +1372,9 @@ struct EditorView: View {
         }
         .onAppear {
             if !loaded, let nn = note { take(nn); loaded = true }
+            pasteKeys.start()
         }
-        .onDisappear { flush() }
+        .onDisappear { pasteKeys.stop(); flush() }
         .alert("Move this note to Trash?", isPresented: $confirmTrash) {
             Button("Delete", role: .destructive) { pending?.cancel(); save(); store.trash(id); onClose() }
             Button("Cancel", role: .cancel) {}

@@ -84,6 +84,14 @@ enum EditorSnapshot {
         WindowChrome.apply(to: win)
         win.setFrame(NSRect(origin: .zero, size: size), display: true)
         for _ in 0..<4 { host.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+        // A real picture of the screen when the machine allows it, since see-through panels only draw properly there.
+        win.setFrameOrigin(NSPoint(x: 60, y: 60)); win.orderFrontRegardless()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-x", "-o", "-l\(win.windowNumber)", file.replacingOccurrences(of: ".png", with: "-screen.png")]
+        try? p.run(); p.waitUntilExit()
+        defer { win.orderOut(nil) }
         guard let all = win.contentView?.superview, let rep = all.bitmapImageRepForCachingDisplay(in: all.bounds) else { return }
         all.cacheDisplay(in: all.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
@@ -95,9 +103,35 @@ enum EditorSnapshot {
         }
     }
 
+    /// Prints whether Paste is offered for each kind of copy, in a plain text view and in the note's own.
+    private static func checkPaste() {
+        let item = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "")
+        let plain = NSTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 100)); plain.isRichText = false
+        let note = NoteTextView(frame: plain.frame); note.isRichText = false
+        var got: [URL] = []
+        note.onFiles = { got = $0 }
+        let png = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!.representation(using: .png, properties: [:])!
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("paste check.csv"); try? Data("a,b".utf8).write(to: file)
+        let pb = NSPasteboard.general
+        func check(_ name: String, files: Int, _ fill: () -> Void) {
+            pb.clearContents(); fill(); got = []; note.string = ""
+            let was = plain.validateUserInterfaceItem(item), now = note.validateUserInterfaceItem(item)
+            note.paste(nil)
+            let ok = now && got.count == files && (files > 0) == note.string.isEmpty && got.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }
+            print("paste check \(ok ? "ok" : "FAIL"): \(name): offered by plain view \(was), by note \(now), files \(got.map { $0.lastPathComponent }), text \(note.string)")
+        }
+        check("picture", files: 1) { pb.setData(png, forType: .png) }
+        check("picture with its address", files: 1) { pb.setData(png, forType: .png); pb.setString("https://example.com/a.png", forType: .string) }
+        check("words with a picture of them", files: 0) { pb.setString("two words", forType: .string); pb.setData(png, forType: .png) }
+        check("file", files: 1) { pb.writeObjects([file as NSURL]) }
+        check("words", files: 0) { pb.setString("hello", forType: .string) }
+        pb.clearContents()
+    }
+
     static func render(to path: String) {
-        NSApplication.shared.setActivationPolicy(.prohibited)
+        NSApplication.shared.setActivationPolicy(.accessory)
         fillStore()
+        checkPaste()
         var r = Reminder()
         r.title = "Pay the rent"; r.repeatRule = .weekly; r.weekdays = 0b10010
         r.anchor = nowMs() + 3 * 86_400_000
@@ -107,7 +141,7 @@ enum EditorSnapshot {
             shoot(ReminderEditorSheet(initial: Reminder(), isNew: true) {}.background(Color(nsColor: .windowBackgroundColor)), nil, look, "\(path)-reminder-\(name).png")
             shoot(ReminderEditorSheet(initial: r, isNew: false) {}.background(Color(nsColor: .windowBackgroundColor)), nil, look, "\(path)-reminder-edit-\(name).png")
             shootWindow(ContentView(open: "n2"), NSSize(width: 1175, height: 754), look, "\(path)-window-\(name).png")
-            shootWindow(ContentView(open: "n1"), NSSize(width: 960, height: 600), look, "\(path)-window-small-\(name).png")
+            shootWindow(ContentView(open: "n1"), NSSize(width: 1000, height: 600), look, "\(path)-window-small-\(name).png")
             shootWindow(ContentView(), NSSize(width: 1175, height: 754), look, "\(path)-window-library-\(name).png")
             shoot(ContentView().background(Color(nsColor: .windowBackgroundColor)), NSSize(width: 1180, height: 760), look, "\(path)-library-\(name).png")
         }

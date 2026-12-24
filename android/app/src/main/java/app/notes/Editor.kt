@@ -159,9 +159,8 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             Store.get(id)?.let { n -> toast = MdFiles.export(Sync.appCtx, tree, listOf(n)).exported() }
         }
     }
-    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
-    ) { uris ->
+    // Chosen or pasted files go into the text at the cursor.
+    fun addFiles(uris: List<android.net.Uri>) {
         scope.launch {
             var lost = 0
             for (u in uris) {
@@ -173,6 +172,9 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             if (lost > 0) toast = if (lost == 1) "That file is over 50 MB or could not be read" else "$lost files are over 50 MB or could not be read"
         }
     }
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris -> addFiles(uris) }
 
     LaunchedEffect(title, body.text) { delay(600); save() }
     DisposableEffect(id) {
@@ -234,7 +236,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 AttachmentRow(id, CardInk, remember(body.text) { blobsIn(body.text) }) { viewing = it }
-                MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30, ink = CardInk, media = remember(id, live.locked) { MediaHost(id, !live.locked) { viewing = it } })
+                MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30, ink = CardInk, media = remember(id, live.locked) { MediaHost(id, !live.locked) { viewing = it } }, onFiles = ::addFiles)
                 Spacer(Modifier.height(if (panelOpen) 330.dp else 110.dp))
             }
         }

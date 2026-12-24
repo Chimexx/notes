@@ -145,16 +145,78 @@ func fileColor(_ ext: String) -> NSColor {
     }
 }
 
+/// Pictures and documents that apps copy as data rather than as a file, best first.
+let pastedKinds: [(type: NSPasteboard.PasteboardType, ext: String)] = [
+    (.init("com.compuserve.gif"), "gif"), (.png, "png"), (.init("public.jpeg"), "jpg"), (.init("public.heic"), "heic"),
+    (.init("org.webmproject.webp"), "webp"), (.tiff, "tiff"), (.pdf, "pdf"),
+]
+
+/// A picture's data on the pasteboard, when it is what was copied. Word processors add a picture of the copied text,
+/// so words win; browsers add the picture's address, so a lone link does not count as words.
+private func pastedKind(_ pb: NSPasteboard) -> (type: NSPasteboard.PasteboardType, ext: String)? {
+    let types = pb.types ?? []
+    guard let kind = pastedKinds.first(where: { types.contains($0.type) }) else { return nil }
+    let words = (pb.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if words.isEmpty { return kind }
+    let link = !words.contains(where: { $0.isWhitespace }) && ["http", "https", "file", "data", "blob"].contains(URL(string: words)?.scheme?.lowercased() ?? "")
+    return link ? kind : nil
+}
+
+private func fileURLs(_ pb: NSPasteboard) -> [URL] {
+    pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+}
+
+/// Whether there is a file or picture to add. Nothing is written yet.
+func holdsFiles(_ pb: NSPasteboard) -> Bool { !fileURLs(pb).isEmpty || pastedKind(pb) != nil }
+
 /// The files on a pasteboard: copied or dragged files, or a picture copied from another app.
 func filesOn(_ pb: NSPasteboard) -> [URL] {
-    if let u = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !u.isEmpty { return u }
-    guard pb.string(forType: .string) == nil else { return [] }
-    var data = pb.data(forType: .png)
-    if data == nil, let t = pb.data(forType: .tiff), let rep = NSBitmapImageRep(data: t) { data = rep.representation(using: .png, properties: [:]) }
-    guard let data else { return [] }
-    let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HHmmss"
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("Picture \(f.string(from: Date())).png")
-    return (try? data.write(to: url)) == nil ? [] : [url]
+    let files = fileURLs(pb)
+    if !files.isEmpty { return files }
+    guard let kind = pastedKind(pb), var data = pb.data(forType: kind.type) else { return [] }
+    var ext = kind.ext
+    if ext == "tiff" {
+        guard let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) else { return [] }
+        data = png; ext = "png"
+    }
+    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+    // Its own folder, so two pictures pasted in the same second never share a file.
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Pasted/" + UUID().uuidString, isDirectory: true)
+    let url = dir.appendingPathComponent("\(ext == "pdf" ? "Document" : "Picture") \(f.string(from: Date())).\(ext)")
+    do {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try data.write(to: url)
+        return [url]
+    } catch { return [] }
+}
+
+/// Command-V with a picture or file adds it to the open note even when the cursor is in the title or nowhere yet.
+final class PasteKeys {
+    var window: () -> NSWindow? = { nil }
+    var handler: ([URL]) -> Void = { _ in }
+    private var monitor: Any?
+
+    func set(_ w: @escaping () -> NSWindow?, _ h: @escaping ([URL]) -> Void) { window = w; handler = h }
+
+    func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, e.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+                  e.charactersIgnoringModifiers?.lowercased() == "v",
+                  let w = self.window(), NSApp.keyWindow === w, holdsFiles(.general) else { return e }
+            let u = filesOn(.general)
+            if u.isEmpty { return e }
+            self.handler(u)
+            return nil
+        }
+    }
+
+    func stop() {
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        monitor = nil
+    }
+
+    deinit { stop() }
 }
 
 /// A short message about something that finished or went wrong.

@@ -108,7 +108,15 @@ fun MarkdownBody(
     @Suppress("UNUSED_PARAMETER") lineHeight: Int = 30,
     ink: Color = CardInk,
     media: MediaHost? = null,
+    /** Takes pasted pictures and files. Without it only text can be pasted. */
+    onFiles: ((List<android.net.Uri>) -> Unit)? = null,
 ) {
+    if (onFiles != null) FilePaste(onFiles) { MarkdownBody(value, onChange, modifier, placeholder, lineHeight, ink, media) }
+    else MarkdownField(value, onChange, modifier, placeholder, ink, media)
+}
+
+@Composable
+private fun MarkdownField(value: TextFieldValue, onChange: (TextFieldValue, Boolean) -> Unit, modifier: Modifier, placeholder: String, ink: Color, media: MediaHost?) {
     val ctx = LocalContext.current
     remember { EditorPrefs.init(ctx) }
     val m = remember(EditorPrefs.size) { Metrics(EditorPrefs.size) }
