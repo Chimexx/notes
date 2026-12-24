@@ -32,26 +32,13 @@ func visibleNotes(_ store: Store, _ section: NavSection, colorFilter: Int, query
     }
 }
 
-private let shortDate: DateFormatter = {
-    let f = DateFormatter(); f.dateFormat = "MMM d"; return f
-}()
-
-private let monthFormat: DateFormatter = {
-    let f = DateFormatter(); f.dateFormat = "MMMM"; return f
-}()
-
-private let monthYearFormat: DateFormatter = {
-    let f = DateFormatter(); f.dateFormat = "MMMM yyyy"; return f
-}()
-
-func dateText(_ ms: Int64) -> String { shortDate.string(from: Date(timeIntervalSince1970: Double(ms) / 1000)) }
+func dateText(_ ms: Int64) -> String { Dates.stamp(ms) }
 
 func monthTitleFor(_ ms: Int64) -> String { monthTitle(ms) }
 
 private func monthTitle(_ ms: Int64) -> String {
-    let d = Date(timeIntervalSince1970: Double(ms) / 1000)
-    let sameYear = Calendar.current.component(.year, from: d) == Calendar.current.component(.year, from: Date())
-    return (sameYear ? monthFormat : monthYearFormat).string(from: d)
+    let d = Dates.date(ms)
+    return Dates.format(Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year) ? "LLLL" : "LLLLyyyy", d)
 }
 
 private func sectionTitle(_ s: NavSection, _ store: Store) -> String {
@@ -188,49 +175,14 @@ struct Sidebar: View {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.message = "Choose Markdown files or a folder of them"
+        panel.prompt = "Import"
+        panel.message = "Choose Markdown files, or a whole folder such as an Obsidian vault. Pictures and files come along."
         guard panel.runModal() == .OK else { return }
-        var files: [URL] = []
-        for url in panel.urls {
-            var isDir: ObjCBool = false
-            FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
-            if isDir.boolValue {
-                let list = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []
-                files += list.filter { ["md", "markdown", "txt"].contains($0.pathExtension.lowercased()) }
-            } else {
-                files.append(url)
-            }
-        }
-        for f in files {
-            guard let text = try? String(contentsOf: f, encoding: .utf8) else { continue }
-            var fmTitle: String? = nil
-            var n = store.create(notebookId: notebookId(section))
-            n.title = f.deletingPathExtension().lastPathComponent
-            n.body = tidyMarkdown(text, title: &fmTitle)
-            if let t = fmTitle { n.title = t }
-            if let first = n.body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first, first.hasPrefix("# ") {
-                n.title = String(first.dropFirst(2)).trimmingCharacters(in: .whitespaces)
-                n.body = String(n.body.drop(while: { $0 != "\n" }).drop(while: { $0 == "\n" }))
-            }
-            store.update(n)
-        }
+        let urls = panel.urls, nb = notebookId(section)
+        Task { let r = await importNotes(urls, into: nb, store: store); await MainActor.run { tell(r.imported.0, r.imported.1) } }
     }
 
-    /// Writes every note that is not in the Trash as its own .md file in a folder the person picks.
-    private func exportAllMarkdown() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.prompt = "Export here"
-        panel.message = "Choose a folder for your notes as .md files"
-        guard panel.runModal() == .OK, let dir = panel.url else { return }
-        let run = {
-            let all = store.notes.filter { $0.trashedAt == nil }
-            Task { _ = await exportNotes(all, to: dir, store: store) }
-        }
-        if Gate.available() { Gate.require("Export all notes", run) } else { run() }
-    }
+    private func exportAllMarkdown() { askAndExport(store.notes.filter { $0.trashedAt == nil }, store: store) }
 
     private var syncLine: String {
         if !sync.signedIn { return "Not signed in" }
@@ -459,7 +411,19 @@ struct NoteTile: View {
                 Glyph(g: .lock, size: compact ? 20 : 30, color: dyn(0x1C2430, 0xB9C1CE))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Text(plainPreview(note.body))
+                if let cover = Store.shared.covers[note.id], !compact, let pic = MediaCache.thumb(cover) {
+                    // A note with a picture leads with it, and keeps a line or two of its words.
+                    let words = plainPreview(String(note.body.prefix(700))).trimmingCharacters(in: .whitespacesAndNewlines)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Color.black.opacity(0.06).overlay(Image(nsImage: pic).resizable().scaledToFill()).clipped()
+                        if !words.isEmpty {
+                            Text(words).font(.system(size: 12)).foregroundStyle(Palette.cardText).lineLimit(2)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8)
+                        }
+                    }
+                    .clipShape(FoldShape(cut: fold))
+                } else {
+                Text(plainPreview(String(note.body.prefix(700))))
                     .font(.system(size: compact ? 8 : 12))
                     .lineSpacing(compact ? 1 : 3)
                     .foregroundStyle(Palette.cardText)
@@ -468,6 +432,7 @@ struct NoteTile: View {
                     .padding(.trailing, compact ? 18 : 46)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
+                }
             }
         }
         .frame(height: h)
@@ -855,9 +820,8 @@ struct Library: View {
         let list = selected.compactMap { store.note($0) }
         let words = { (n: Note) in n.body.split(whereSeparator: { $0.isWhitespace }).count }
         if list.count == 1, let n = list.first {
-            let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short
             let nb = store.notebooks.first { $0.id == n.notebookId }?.name ?? "No folder"
-            return "\(n.title.isEmpty ? "Untitled" : n.title)\nFolder: \(nb)\nCreated: \(f.string(from: Date(timeIntervalSince1970: Double(n.createdAt) / 1000)))\nChanged: \(f.string(from: Date(timeIntervalSince1970: Double(n.updatedAt) / 1000)))\nWords: \(words(n))\nFiles: \(store.attachments(of: n.id).count)"
+            return "\(n.title.isEmpty ? "Untitled" : n.title)\nFolder: \(nb)\nCreated: \(Dates.full(n.createdAt))\nChanged: \(Dates.full(n.updatedAt))\nWords: \(words(n))\nFiles: \(store.attachments(of: n.id).count)"
         }
         return "\(list.count) notes, \(list.reduce(0) { $0 + words($1) }) words"
     }
@@ -877,23 +841,22 @@ struct Library: View {
         let list = selected.compactMap { store.note($0) }
         guard !list.isEmpty else { return }
         let go = {
-            let text = list.map { (n: Note) in (n.title.isEmpty || n.body.hasPrefix("# ")) ? n.body : "# \(n.title)\n\n\(n.body)" }.joined(separator: "\n\n")
-            guard let view = NSApp.keyWindow?.contentView else { return }
-            let picker = NSSharingServicePicker(items: [text])
-            picker.show(relativeTo: NSRect(x: view.bounds.midX, y: 60, width: 1, height: 1), of: view, preferredEdge: .minY)
+            let text = list.map(textOf).joined(separator: "\n\n")
+            let files = list.flatMap { store.attachments(of: $0.id) }
+            Task {
+                let urls = await Attachments.sharable(files)
+                await MainActor.run {
+                    guard let view = NSApp.keyWindow?.contentView else { return }
+                    let picker = NSSharingServicePicker(items: [text] + urls)
+                    picker.show(relativeTo: NSRect(x: view.bounds.midX, y: 60, width: 1, height: 1), of: view, preferredEdge: .minY)
+                }
+            }
         }
         if list.contains(where: { store.isLocked($0) }) { Gate.require("Share locked notes", go) } else { go() }
     }
 
     private func exportSelected() {
-        let list = selected.compactMap { store.note($0) }
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.prompt = "Export here"
-        guard panel.runModal() == .OK, let dir = panel.url else { return }
-        Task { _ = await exportNotes(list, to: dir, store: store) }
+        askAndExport(selected.compactMap { store.note($0) }, store: store)
         endSelect()
     }
 
@@ -903,6 +866,7 @@ struct Library: View {
             c.title = (n.title.isEmpty ? "Untitled" : n.title) + " (copy)"
             c.body = n.body; c.label = n.label; c.paper = n.paper; c.tags = n.tags
             store.update(c)
+            store.lend(from: n.id, to: c.id)
         }
         endSelect()
     }
@@ -1264,8 +1228,21 @@ struct EditorView: View {
 
     private var note: Note? { store.note(id) }
 
+    /// The text as this window last read or saved it. It tells typing here apart from a change that synced in.
+    @Local private var baseTitle = ""
+    @Local private var baseBody = ""
+
+    private func take(_ n: Note) { title = n.title; bodyText = n.body; baseTitle = n.title; baseBody = n.body }
+
+    /// A change from another device shows here at once, unless there is typing here that has not been saved.
+    private func refresh() {
+        guard loaded, let n = note, n.title != baseTitle || n.body != baseBody else { return }
+        if title == baseTitle && bodyText == baseBody { take(n) }
+    }
+
     private func save() {
-        guard var n = store.note(id) else { return }
+        guard var n = store.note(id), title != baseTitle || bodyText != baseBody else { return }
+        baseTitle = title; baseBody = bodyText
         if n.title != title || n.body != bodyText {
             n.title = title; n.body = bodyText
             store.update(n)
@@ -1283,6 +1260,7 @@ struct EditorView: View {
     private func edit(_ f: (inout Note) -> Void) {
         guard var n = store.note(id) else { return }
         n.title = title; n.body = bodyText
+        baseTitle = title; baseBody = bodyText
         f(&n)
         store.update(n)
     }
@@ -1292,26 +1270,30 @@ struct EditorView: View {
         guard store.note(id) != nil else { return }
         let blank = title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        if blank { store.deleteForever(id) } else { save() }
+        if blank && store.attachments(of: id).isEmpty { store.deleteForever(id) } else { save() }
     }
 
     private func attachFiles() {
         let p = NSOpenPanel()
-        p.allowedContentTypes = ["png", "jpg", "jpeg", "heic", "webp", "pdf"].compactMap { UTType(filenameExtension: $0) }
         p.allowsMultipleSelection = true
-        if p.runModal() == .OK { for u in p.urls { Attachments.add(u, noteId: id, store: store) } }
+        p.canChooseDirectories = false
+        p.message = "Choose pictures or any other files, up to 50 MB each"
+        if p.runModal() == .OK { attach(p.urls) }
+    }
+
+    /// Adds files and places each one in the text at the cursor.
+    private func attach(_ urls: [URL]) {
+        guard let u = urls.first else { return }
+        Attachments.add(u, noteId: id, store: store) { a in
+            if let a { actions.run { insertMedia($0, mediaMark(a.name, a.file, a.isImage)) } }
+            else { tell("\u{201C}\(u.lastPathComponent)\u{201D} was not added", "It is a folder, is over 50 MB, or could not be read.") }
+            attach(Array(urls.dropFirst()))
+        }
     }
 
     private func exportMarkdown() {
         pending?.cancel(); save()
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.prompt = "Export here"
-        panel.message = "Choose a folder. The note is saved as .md, with its pictures and PDFs beside it."
-        guard panel.runModal() == .OK, let dir = panel.url, let n = store.note(id) else { return }
-        Task { _ = await exportNotes([n], to: dir, store: store) }
+        if let n = store.note(id) { askAndExport([n], store: store) }
     }
 
     private func textTool(_ label: String, bold: Bool = false, action: @escaping () -> Void) -> some View {
@@ -1325,7 +1307,7 @@ struct EditorView: View {
     var body: some View {
         if showHistory {
             HistoryView(store: store, id: id) {
-                if let nn = note { title = nn.title; bodyText = nn.body }
+                if let nn = note { take(nn) }
                 showHistory = false
             }
         } else {
@@ -1361,9 +1343,8 @@ struct EditorView: View {
                         guard (note?.title ?? "").isEmpty, (note?.body ?? "").isEmpty else { return }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focusTitleField() }
                     }
-                AttachmentRow(store: store, noteId: id).padding(.horizontal, 44).padding(.top, 6)
-                LinkCards(text: bodyText, lookUp: !(n?.locked ?? false)).padding(.horizontal, 44).padding(.top, 8)
-                MarkdownEditor(text: $bodyText, actions: actions)
+                AttachmentRow(store: store, noteId: id, inText: blobsIn(bodyText)).padding(.horizontal, 44).padding(.top, 6)
+                MarkdownEditor(text: $bodyText, actions: actions, noteId: id, lookUp: !(n?.locked ?? false), files: store.attachments, onFiles: attach)
                     .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
             .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
@@ -1383,7 +1364,7 @@ struct EditorView: View {
             ReminderEditorSheet(initial: r, isNew: true) { remindDraft = nil }
         }
         .onAppear {
-            if !loaded, let nn = note { title = nn.title; bodyText = nn.body; loaded = true }
+            if !loaded, let nn = note { take(nn); loaded = true }
         }
         .onDisappear { flush() }
         .alert("Move this note to Trash?", isPresented: $confirmTrash) {
@@ -1394,6 +1375,7 @@ struct EditorView: View {
         }
         .onChange(of: title) { schedule() }
         .onChange(of: bodyText) { schedule() }
+        .onChange(of: note) { refresh() }
         .background(Button("") { onClose() }.keyboardShortcut(.escape, modifiers: []).opacity(0))
         .overlay {
             if askLock {
@@ -1512,25 +1494,6 @@ func focusTitleField() {
 }
 
 
-/// Cleans converted Markdown: line endings, front matter (its title is returned), <br> tags and trailing backslashes.
-func tidyMarkdown(_ text: String, title: inout String?) -> String {
-    var t = text.replacingOccurrences(of: "\r\n", with: "\n")
-    if t.hasPrefix("\u{FEFF}") { t.removeFirst() }
-    if t.hasPrefix("---\n"), let end = t.range(of: "\n---", range: t.index(t.startIndex, offsetBy: 3)..<t.endIndex) {
-        let head = String(t[t.startIndex..<end.lowerBound])
-        if let r = head.range(of: "(?m)^title:\\s*[\"']?(.+?)[\"']?\\s*$", options: .regularExpression) {
-            title = String(head[r]).replacingOccurrences(of: "^title:\\s*[\"']?", with: "", options: .regularExpression)
-                .replacingOccurrences(of: "[\"']?\\s*$", with: "", options: .regularExpression)
-        }
-        t = String(t[end.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
-    }
-    t = t.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
-    t = t.replacingOccurrences(of: "\\\\\n", with: "\n")
-    return t
-}
-
-
-/// "This looks like a password": offers to lock the note. Checked on the Mac only.
 private struct PrivateCheck: View {
     let lock: () -> Void
     let keep: () -> Void
@@ -1612,7 +1575,7 @@ struct HistoryView: View {
                     Spacer()
                     IconButton(g: .close, help: "Close version history", action: onClose)
                 }
-                Text("Kept for 30 days on both devices").font(.system(size: 12)).foregroundStyle(Mac.muted)
+                Text("Kept for 30 days on this Mac").font(.system(size: 12)).foregroundStyle(Mac.muted)
                 ScrollView {
                     VStack(spacing: 4) {
                         ForEach(0..<versions.count, id: \.self) { i in
@@ -1704,7 +1667,7 @@ struct FileHits: View {
         let hits = fileHits(store, query)
         if !hits.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                Text("In pictures and PDFs").font(.system(size: 13, weight: .semibold)).foregroundStyle(Mac.muted)
+                Text("In pictures and files").font(.system(size: 13, weight: .semibold)).foregroundStyle(Mac.muted)
                 ForEach(hits) { h in
                     Button(action: { open(h.attachment.noteId) }) {
                         HStack(spacing: 12) {
@@ -1713,7 +1676,7 @@ struct FileHits: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                             }
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(h.attachment.isPdf ? (h.page > 0 ? "PDF, page \(h.page)" : "PDF") : "Image in \(h.noteTitle)")
+                                Text(h.attachment.isPdf ? (h.page > 0 ? "PDF, page \(h.page)" : "PDF") : "\(h.attachment.isImage ? "Image" : h.attachment.ext.uppercased()) in \(h.noteTitle)")
                                     .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.ink)
                                 if !h.snippet.isEmpty {
                                     Text((h.attachment.isPdf ? "" : "Text in the picture: ") + h.snippet)

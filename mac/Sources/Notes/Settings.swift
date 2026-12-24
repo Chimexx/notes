@@ -43,7 +43,7 @@ struct SettingsSheet: View {
                 .toggleStyle(.switch).font(.system(size: 13))
             if summaryOn {
                 Picker("Time", selection: Binding(get: { summaryHour }, set: { summaryHour = $0; MorningSummary.hour = $0 })) {
-                    ForEach(6...10, id: \.self) { h in Text("\(h) AM").tag(h) }
+                    ForEach(6...10, id: \.self) { h in Text(Dates.time(hour: h)).tag(h) }
                 }
                 .pickerStyle(.segmented).labelsHidden()
             }

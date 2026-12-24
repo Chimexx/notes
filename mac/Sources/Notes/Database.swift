@@ -191,6 +191,24 @@ final class Database {
             [driveId, remoteMod, updatedAt, id])
     }
 
+    func isDirty(_ id: String) -> Bool {
+        var d = false
+        query("SELECT dirty FROM notes WHERE id = ?", [id]) { s in d = sqlite3_column_int64(s, 0) == 1 }
+        return d
+    }
+
+    /// Forgets where notes are in Drive, so they go up again. Used when the Drive folder was lost or is another one.
+    func forgetRemote(_ ids: [String]? = nil) {
+        guard let ids else {
+            run("UPDATE notes SET drive_id = NULL, remote_mod = NULL, dirty = 1"); run("DELETE FROM tombstones"); return
+        }
+        for id in ids { run("UPDATE notes SET drive_id = NULL, remote_mod = NULL, dirty = 1 WHERE id = ?", [id]) }
+    }
+
+    func trashLocal(_ id: String) {
+        run("UPDATE notes SET trashed_at = ?, updated_at = ?, drive_id = NULL, remote_mod = NULL, dirty = 1 WHERE id = ?", [nowMs(), nowMs(), id])
+    }
+
     func deleteLocalOnly(_ id: String) { run("DELETE FROM notes WHERE id = ?", [id]) }
 
     func tombstones() -> [String] {

@@ -15,7 +15,7 @@ jobs:
         run: "! grep -rnE '^[[:space:]]*@State[[:space:]]|@Observable[[:space:]]|#Preview' Sources"
       - name: Editor rules
         working-directory: mac
-        run: swiftc Sources/Notes/MdCore.swift checks/main.swift -o mdcheck && ./mdcheck
+        run: swiftc Sources/Notes/MdCore.swift Sources/Notes/Exchange.swift checks/main.swift -o mdcheck && ./mdcheck
       - name: Compile
         if: always()
         working-directory: mac

@@ -97,6 +97,15 @@ final class EditorActions: ObservableObject {
 final class RichLayoutManager: NSLayoutManager {
     var lines: [MdLine] = []
     var metrics = Metrics(size: 16)
+    var media: [MediaBox] = []
+    var lookUp = true
+
+    /// The room a picture or card has, in the container's coordinates.
+    func mediaLine(_ box: MediaBox) -> NSRect {
+        let r = fragment(box.md.line.start)
+        let pad = textContainers.first?.lineFragmentPadding ?? 0
+        return NSRect(x: r.minX + pad, y: r.minY, width: max(10, r.width - 2 * pad), height: box.height)
+    }
 
     private func fragment(_ c: Int) -> NSRect {
         guard let storage = textStorage, storage.length > 0 else { return extraLineFragmentRect }
@@ -161,6 +170,12 @@ final class RichLayoutManager: NSLayoutManager {
         }
         guard ok else { return }
 
+        for box in media {
+            box.draw(in: mediaLine(box).offsetBy(dx: origin.x, dy: origin.y), lookUp: lookUp) { [weak self] in
+                self?.textContainers.first?.textView?.needsDisplay = true
+            }
+        }
+
         let m = metrics
         let numbers = listNumbers(lines)
         let body = NSFont.systemFont(ofSize: m.size)
@@ -223,6 +238,77 @@ final class RichLayoutManager: NSLayoutManager {
 
 /// The text view: clicking a checkbox ticks it, and Tab or Shift-Tab moves a list item in or out.
 final class NoteTextView: NSTextView {
+    /// Set in full notes, where pictures, files and links are drawn in the text.
+    var noteId: String? = nil
+    var lookUp = true
+    var files: [Attachment] = []
+    var onFiles: (([URL]) -> Void)? = nil
+
+    private func media(at p: NSPoint) -> MediaBox? {
+        guard let lm = layoutManager as? RichLayoutManager else { return nil }
+        let pt = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
+        return lm.media.first { $0.md.line.end <= string.n && $0.rect(in: lm.mediaLine($0)).contains(pt) }
+    }
+
+    private func open(_ b: MediaBox) {
+        if let a = b.att { Attachments.open(a) } else if b.md.blob == nil, canOpen(b.md.url), let u = URL(string: b.md.url) { NSWorkspace.shared.open(u) }
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let b = media(at: convert(event.locationInWindow, from: nil)) else { return super.menu(for: event) }
+        let m = NSMenu()
+        func item(_ t: String, _ f: @escaping () -> Void) { let i = BlockItem(t, f); m.addItem(i) }
+        item("Open") { [weak self] in self?.open(b) }
+        if let a = b.att { item("Save As\u{2026}") { Attachments.saveAs(a) } }
+        if b.md.blob == nil {
+            item("Copy Link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(b.md.url, forType: .string) }
+            item("Edit Link") { [weak self] in
+                guard let self else { return }
+                self.window?.makeFirstResponder(self); self.writing = true
+                self.setSelectedRange(NSRange(location: b.md.line.end, length: 0))
+            }
+        }
+        m.addItem(.separator())
+        item("Remove from Note") { [weak self] in
+            guard let self else { return }
+            let l = b.md.line, t = self.string
+            guard l.end <= t.n else { return }
+            MarkdownEditor.replace(self, with: Ed(t.sub(0, l.start) + t.sub(min(l.end + 1, t.n), t.n), l.start))
+            // The file goes too once nothing else in the note shows it.
+            if let a = b.att, a.noteId == self.noteId, !blobsIn(self.string).contains(a.blob) { Store.shared.removeAttachment(a) }
+        }
+        return m
+    }
+
+    override func paste(_ sender: Any?) {
+        if let f = onFiles { let u = filesOn(.general); if !u.isEmpty { f(u); return } }
+        pasteAsPlainText(sender)
+    }
+
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { super.acceptableDragTypes + (onFiles == nil ? [] : [.fileURL]) }
+    private func holdsFiles(_ s: NSDraggingInfo) -> Bool {
+        onFiles != nil && s.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    }
+    override func draggingEntered(_ s: NSDraggingInfo) -> NSDragOperation { holdsFiles(s) ? .copy : super.draggingEntered(s) }
+    override func draggingUpdated(_ s: NSDraggingInfo) -> NSDragOperation {
+        guard holdsFiles(s) else { return super.draggingUpdated(s) }
+        setSelectedRange(NSRange(location: characterIndexForInsertion(at: convert(s.draggingLocation, from: nil)), length: 0))
+        return .copy
+    }
+    override func performDragOperation(_ s: NSDraggingInfo) -> Bool {
+        guard holdsFiles(s), let f = onFiles else { return super.performDragOperation(s) }
+        let u = filesOn(s.draggingPasteboard)
+        if !u.isEmpty { f(u) }
+        return !u.isEmpty
+    }
+
+    override func setFrameSize(_ size: NSSize) {
+        let was = frame.width
+        super.setFrameSize(size)
+        // Pictures fit the paper, so their room changes with its width.
+        if noteId != nil, abs(was - size.width) > 0.5 { DispatchQueue.main.async { MarkdownEditor.style(self) } }
+    }
+
     /// True once someone clicks or types here. Until then a note shows no Markdown marks, wherever the caret starts.
     var writing = false { didSet { if writing != oldValue { DispatchQueue.main.async { MarkdownEditor.style(self) } } } }
 
@@ -263,6 +349,7 @@ final class NoteTextView: NSTextView {
             MarkdownEditor.replace(self, with: toggleCheck(Ed(string, r.location, r.location + r.length), start))
             return
         }
+        if event.clickCount == 1, event.modifierFlags.intersection([.shift, .control]).isEmpty, let b = media(at: p) { open(b); return }
         // A click opens a link, unless the caret is already in it to edit it. Dragging still selects text.
         if event.clickCount == 1, event.modifierFlags.intersection([.shift, .control]).isEmpty, let sp = link(at: p), let u = sp.url.flatMap({ URL(string: $0) }) {
             let r = selectedRange()
@@ -278,13 +365,30 @@ final class NoteTextView: NSTextView {
 
     override func mouseMoved(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        if checkbox(at: p) != nil || link(at: p) != nil { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
+        if checkbox(at: p) != nil || media(at: p) != nil || link(at: p) != nil { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
     }
+}
+
+/// A menu item that runs a closure.
+private final class BlockItem: NSMenuItem {
+    private let run: () -> Void
+    init(_ title: String, _ run: @escaping () -> Void) {
+        self.run = run
+        super.init(title: title, action: #selector(go), keyEquivalent: "")
+        target = self
+    }
+    required init(coder: NSCoder) { fatalError("not used") }
+    @objc private func go() { run() }
 }
 
 struct MarkdownEditor: NSViewRepresentable {
     @Binding var text: String
     var actions: EditorActions
+    var noteId: String? = nil
+    var lookUp = true
+    /// Every attachment; a change here means a picture arrived or left, so the text is laid out again.
+    var files: [Attachment] = []
+    var onFiles: (([URL]) -> Void)? = nil
 
     /// Set while the editor changes its own text, so those changes are not cleaned up a second time.
     static var applying = false
@@ -311,6 +415,8 @@ struct MarkdownEditor: NSViewRepresentable {
         tv.isAutomaticQuoteSubstitutionEnabled = false
         tv.isAutomaticDashSubstitutionEnabled = false
         tv.isAutomaticTextReplacementEnabled = false
+        tv.noteId = noteId; tv.lookUp = lookUp; tv.files = files; tv.onFiles = onFiles
+        tv.updateDragTypeRegistration()
         tv.string = text
         Self.style(tv)
 
@@ -328,8 +434,19 @@ struct MarkdownEditor: NSViewRepresentable {
         guard let tv = scroll.documentView as? NSTextView else { return }
         context.coordinator.parent = self
         actions.textView = tv
+        var again = false
+        if let nt = tv as? NoteTextView {
+            again = nt.files != files || nt.noteId != noteId
+            nt.noteId = noteId; nt.lookUp = lookUp; nt.files = files; nt.onFiles = onFiles
+        }
         if tv.string != text {
+            // A change that synced in keeps the caret where it was, as far as the new text allows.
+            let r = tv.selectedRange()
             tv.string = text
+            tv.setSelectedRange(NSRange(location: min(r.location, text.n), length: 0))
+            again = true
+        }
+        if again {
             Self.style(tv)
             actions.refresh()
         }
@@ -421,7 +538,6 @@ struct MarkdownEditor: NSViewRepresentable {
         let ns = text as NSString
         let full = NSRange(location: 0, length: ns.length)
         let lines = parseMd(text)
-        if let lm = tv.layoutManager as? RichLayoutManager { lm.lines = lines; lm.metrics = m }
         let ink = editorInk
         let dim = ink.withAlphaComponent(0.42)
         let base = NSFont.systemFont(ofSize: m.size)
@@ -447,9 +563,30 @@ struct MarkdownEditor: NSViewRepresentable {
         tv.typingAttributes = [.font: base, .foregroundColor: ink, .paragraphStyle: para(m.lineHeight)]
         storage.beginEditing()
         storage.setAttributes([.font: base, .foregroundColor: ink, .paragraphStyle: para(m.lineHeight)], range: full)
+        var boxes: [Int: MediaBox] = [:]
+        if let nt = tv as? NoteTextView, let id = nt.noteId, let tc = tv.textContainer {
+            let width = max(80, tc.size.width - 2 * tc.lineFragmentPadding)
+            for l in lines {
+                guard let md = mediaOn(text, l), md.blob != nil || !near(l.start, l.end) else { continue }
+                let a = md.blob.flatMap { b in nt.files.first { $0.blob == b && $0.noteId == id } ?? nt.files.first { $0.blob == b } }
+                let image = ns.substring(with: range(l.start, l.end)).trimmingCharacters(in: .whitespaces).hasPrefix("!")
+                boxes[l.start] = MediaBox(md, a, image: image, width: width)
+            }
+        }
+        if let lm = tv.layoutManager as? RichLayoutManager {
+            lm.lines = lines; lm.metrics = m
+            lm.media = boxes.values.sorted { $0.md.line.start < $1.md.line.start }
+            lm.lookUp = (tv as? NoteTextView)?.lookUp ?? true
+        }
         for l in lines {
             let pr = range(l.start, min(l.end + 1, ns.length))
             let lr = range(l.start, l.end)
+            if let box = boxes[l.start] {
+                // The line keeps its text, unseen, and makes room for what is drawn over it.
+                storage.addAttributes([.paragraphStyle: para(box.height), .noRule: true], range: pr)
+                hide(lr)
+                continue
+            }
             let onLine = near(l.start, l.end)
             switch l.kind {
             case .check, .bullet, .number:

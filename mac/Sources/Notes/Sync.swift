@@ -236,8 +236,7 @@ final class SyncEngine: ObservableObject {
             do {
                 let token = try await self.validToken()
                 try await self.cycle(DriveClient(token: token), store)
-                let f = DateFormatter(); f.dateFormat = "HH:mm"
-                self.post { self.status = "Synced " + f.string(from: Date()) }
+                self.post { self.status = "Synced " + Dates.time(nowMs()) }
             } catch SyncError.authExpired {
                 self.post { self.signedIn = false; self.status = "Sign-in expired. Sign in again." }
             } catch {
@@ -248,42 +247,75 @@ final class SyncEngine: ObservableObject {
         }
     }
 
-    private func cycle(_ api: DriveClient, _ store: Store) async throws {
-        let db = store.db
-        var folder = UserDefaults.standard.string(forKey: "driveFolder")
-        if folder == nil { folder = try await api.folderId(); UserDefaults.standard.set(folder, forKey: "driveFolder") }
+    private func cycle(_ api: DriveClient, _ store: Store, again: Bool = false) async throws {
+        let db = store.db, keep = UserDefaults.standard
+        var folder = keep.string(forKey: "driveFolder")
+        if folder == nil {
+            folder = try await api.folderId()
+            // Another folder than last time (it was deleted, or this is another account): send everything to the new one.
+            if let last = keep.string(forKey: "lastDriveFolder"), last != folder { db.forgetRemote() }
+        }
+        keep.set(folder, forKey: "driveFolder")
+        keep.set(folder, forKey: "lastDriveFolder")
         let remote: [RFile]
         do { remote = try await api.list(folder: folder!) }
         catch SyncError.http(let code, let m) where code == 404 {
-            UserDefaults.standard.removeObject(forKey: "driveFolder")
+            keep.removeObject(forKey: "driveFolder")
             throw SyncError.http(code, m)
         }
         let byName = Dictionary(remote.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
 
+        // 0. notes whose files are not there any more. First make sure it is not the folder itself that is gone.
+        let before = db.syncRows()
+        let gone = before.filter { id, row in row.driveId != nil && !row.dirty && byName["\(id).md"] == nil }
+        if !gone.isEmpty, try await !api.alive(folder!) {
+            keep.removeObject(forKey: "driveFolder")
+            if again { throw SyncError.message("The Notes folder in Drive could not be opened") }
+            return try await cycle(api, store, again: true)
+        }
+        if !gone.isEmpty {
+            let synced = before.values.filter { $0.driveId != nil }.count
+            for n in db.allNotes() where gone[n.id] != nil {
+                switch planGone(trashed: n.trashedAt != nil, blank: n.title.isEmpty && n.body.isEmpty, missing: gone.count, synced: synced) {
+                case .delete: db.deleteLocalOnly(n.id)
+                case .trash: db.trashLocal(n.id)
+                case .reupload: db.forgetRemote([n.id])
+                }
+            }
+        }
+
         // 1. deletions made on this Mac
-        for id in db.tombstones() { try await api.delete(id); db.clearTombstone(id) }
+        let dead = Set(db.tombstones())
+        for id in dead { try await api.delete(id); db.clearTombstone(id) }
 
         // 2. pull
         let meta = db.syncRows()
         for rf in remote where rf.name.hasSuffix(".md") {
             let id = String(rf.name.dropLast(3))
             let row = meta[id]
+            // Deleted here a moment ago: its file is in this list, but no longer in Drive.
+            if dead.contains(rf.id) || (row == nil && before[id] != nil) { continue }
             if let row, row.remoteMod == rf.modified { continue }
             guard let note = NoteFile.parse(id: id, text: try await api.download(rf.id)) else { continue }
-            if row == nil || row?.dirty == false {
+            // Asked again now: the note may have been edited while its file was downloading.
+            guard row != nil, db.isDirty(id), let mine = db.allNotes().first(where: { $0.id == id }) else {
                 db.saveFromRemote(note, driveId: rf.id, remoteMod: rf.modified)
+                continue
+            }
+            let end = CharacterSet.whitespacesAndNewlines
+            if mine.title == note.title && mine.body.trimmingCharacters(in: end) == note.body.trimmingCharacters(in: end) {
+                // The same words on both sides are not a conflict; the newer one's folder, colour and so on win.
+                if note.updatedAt >= mine.updatedAt { db.saveFromRemote(note, driveId: rf.id, remoteMod: rf.modified) }
+                else { db.markRemoteInfo(id, driveId: rf.id, remoteMod: rf.modified) }
             } else {
                 // both sides changed: keep this Mac's version, save the other one as a copy
                 var copy = note
                 copy.id = UUID().uuidString
                 copy.title = (note.title.isEmpty ? "Untitled" : note.title) + " (other device)"
                 db.saveFromRemote(copy, driveId: nil, remoteMod: nil, dirty: true)
+                store.adopt(copy.id, copy.body)
                 db.markRemoteInfo(id, driveId: rf.id, remoteMod: rf.modified)
             }
-        }
-        // 3. notes removed on another device
-        for (id, row) in meta where row.driveId != nil && !row.dirty && byName["\(id).md"] == nil {
-            db.deleteLocalOnly(id)
         }
         // 4. push
         for n in db.dirtyNotes() {
@@ -359,9 +391,15 @@ final class SyncEngine: ObservableObject {
                 try? await api.downloadBytes(rf.id).write(to: Attachments.thumbURL(a))
             }
         }
-        // files nobody refers to any more
-        let used = Set(live.flatMap { ["att-\($0.blob).\($0.ext)", "att-\($0.blob)-t.jpg"] })
-        for (name, rf) in names where name.hasPrefix("att-") && !used.contains(name) { try await api.delete(rf.id) }
+        // Files whose attachments were all removed. Only those: a file with no entry yet may be one the phone is still sending.
+        let used = Set(live.map { $0.blob })
+        for a in merged.values where a.deleted && !used.contains(a.blob) {
+            for name in ["att-\(a.blob).\(a.ext)", "att-\(a.blob)-t.jpg"] {
+                if let rf = names[name] { try await api.delete(rf.id); names[name] = nil }
+            }
+            try? FileManager.default.removeItem(at: Attachments.fullURL(a))
+            try? FileManager.default.removeItem(at: Attachments.thumbURL(a))
+        }
 
         if merged != remoteRows {
             let arr: [[String: Any]] = merged.values.sorted { $0.id < $1.id }.map {
@@ -381,7 +419,7 @@ final class SyncEngine: ObservableObject {
         let api = DriveClient(token: t)
         guard let files = try? await api.list(folder: folder), let rf = files.first(where: { $0.name == "att-\(a.blob).\(a.ext)" }),
               let data = try? await api.downloadBytes(rf.id) else { return false }
-        return (try? data.write(to: Attachments.fullURL(a))) != nil
+        return (try? data.write(to: Attachments.fullURL(a), options: .atomic)) != nil
     }
 
     private func syncNotebooks(_ api: DriveClient, _ db: Database, _ folder: String, _ file: RFile?) async throws {

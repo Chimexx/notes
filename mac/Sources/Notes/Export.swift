@@ -2,45 +2,181 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-/// Writes notes as .md files. A note with pictures or PDFs gets a "<name> files" folder next to it holding them,
-/// and the .md links to each one. Links already in the text stay as they are.
-func exportNotes(_ notes: [Note], to dir: URL, store: Store) async -> Int {
-    var used = Set<String>()
-    var count = 0
-    func clean(_ s: String) -> String {
-        let t = s.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\n")).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        return t.isEmpty ? "Untitled" : String(t.prefix(80))
+// Notes in and out as Markdown files. The format itself is in Exchange.swift.
+
+struct ExchangeResult {
+    var notes = 0, files = 0, skipped = 0, missing = 0
+    private func n(_ k: Int, _ one: String, _ many: String) -> String { "\(k) \(k == 1 ? one : many)" }
+    var exported: (String, String) {
+        ("Exported \(n(notes, "note", "notes"))" + (files > 0 ? " and \(n(files, "file", "files"))" : ""), missing > 0 ? "\(n(missing, "file", "files")) could not be downloaded from Drive." : "")
     }
-    for n in notes {
-        let first = n.body.split(separator: "\n").first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }).map(String.init) ?? "Untitled"
-        let base = clean(n.title.isEmpty ? first.trimmingCharacters(in: CharacterSet(charactersIn: "# ")) : n.title)
-        var name = base, k = 2
-        while !used.insert(name.lowercased()).inserted { name = "\(base) \(k)"; k += 1 }
-        var text = (n.title.isEmpty || n.body.hasPrefix("# ")) ? n.body : "# \(n.title)\n\n\(n.body)"
-        let atts = await MainActor.run { store.attachments(of: n.id) }
-        if !atts.isEmpty {
-            let folder = "\(name) files"
-            let fdir = dir.appendingPathComponent(folder, isDirectory: true)
-            try? FileManager.default.createDirectory(at: fdir, withIntermediateDirectories: true)
-            var taken = Set<String>()
-            var links: [String] = []
-            for a in atts {
-                guard await SyncEngine.shared.fetchFull(a) else { continue }
-                let stem = clean((a.name as NSString).deletingPathExtension)
-                var fn = "\(stem).\(a.ext)", m = 2
-                while !taken.insert(fn.lowercased()).inserted { fn = "\(stem) \(m).\(a.ext)"; m += 1 }
-                try? FileManager.default.removeItem(at: fdir.appendingPathComponent(fn))
-                guard (try? FileManager.default.copyItem(at: Attachments.fullURL(a), to: fdir.appendingPathComponent(fn))) != nil else { continue }
-                let enc = { (s: String) in s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s }
-                let link = "\(enc(folder))/\(enc(fn))"
-                links.append(a.isPdf ? "- [\(fn)](\(link))" : "- ![\(fn)](\(link))")
-            }
-            if !links.isEmpty { text = text.trimmingCharacters(in: .whitespacesAndNewlines) + "\n\n## Attachments\n\n" + links.joined(separator: "\n") + "\n" }
+    var imported: (String, String) {
+        let head = notes == 0 && skipped > 0 ? "Nothing new to import" : "Imported \(n(notes, "note", "notes"))" + (files > 0 ? " and \(n(files, "file", "files"))" : "")
+        return (head, [skipped > 0 ? "\(n(skipped, "note was", "notes were")) already here." : "", missing > 0 ? "\(n(missing, "linked file was", "linked files were")) not found." : ""].filter { !$0.isEmpty }.joined(separator: " "))
+    }
+}
+
+/// For sharing as text: the title, then the words, with pictures and files as their names.
+func textOf(_ n: Note) -> String {
+    let body = parseMd(n.body).map { l -> String in
+        if let m = mediaOn(n.body, l), m.blob != nil { return "[\(m.name)]" }
+        return n.body.sub(l.start, l.end)
+    }.joined(separator: "\n")
+    return [n.title, body].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+}
+
+private func allFiles(_ n: Note, _ all: [Attachment]) -> [Attachment] {
+    var seen = Set<String>()
+    let own = all.filter { $0.noteId == n.id }
+    let have = Set(own.map { $0.blob })
+    let rest = blobsIn(n.body).subtracting(have).compactMap { b in all.first { $0.blob == b } }
+    return (own + rest).filter { seen.insert($0.blob).inserted }
+}
+
+/// Writes a folder that Obsidian and other Markdown apps can open as it is: the app's folders become folders, and each
+/// has an "attachments" folder for its notes' pictures and files.
+func exportNotes(_ notes: [Note], to top: URL, store: Store) async -> ExchangeResult {
+    let fm = FileManager.default
+    let (atts, books) = await MainActor.run { (store.attachments, store.notebooks) }
+    var out = ExchangeResult()
+    let lone = notes.count == 1 && allFiles(notes[0], atts).isEmpty
+    var root = top
+    if !lone {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd HHmm"
+        let base = "Notes " + f.string(from: Date())
+        root = top.appendingPathComponent(base, isDirectory: true)
+        var k = 2
+        while fm.fileExists(atPath: root.path) { root = top.appendingPathComponent("\(base) (\(k))", isDirectory: true); k += 1 }
+        guard (try? fm.createDirectory(at: root, withIntermediateDirectories: true)) != nil else { return out }
+    }
+    var folders: Set<String> = ["attachments"]
+    let groups = Dictionary(grouping: notes) { n in books.first { $0.id == n.notebookId }?.id }
+    for (nb, list) in groups.sorted(by: { ($0.key ?? "") < ($1.key ?? "") }) {
+        var dir = root
+        if let nb, !lone, let name = books.first(where: { $0.id == nb })?.name {
+            dir = root.appendingPathComponent(freeName(safeFileName(name), "", &folders), isDirectory: true)
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         }
-        try? text.write(to: dir.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8)
-        count += 1
+        let attDir = dir.appendingPathComponent("attachments", isDirectory: true)
+        var used = Set<String>(), usedFiles = Set<String>()
+        var written: [String: String] = [:]   // blob to its name in this folder's attachments
+        for n in list {
+            for a in allFiles(n, atts) where written[a.blob] == nil {
+                guard await SyncEngine.shared.fetchFull(a) else { out.missing += 1; continue }
+                try? fm.createDirectory(at: attDir, withIntermediateDirectories: true)
+                let name = freeName(safeFileName((a.name as NSString).deletingPathExtension), "." + a.ext, &usedFiles)
+                guard (try? fm.copyItem(at: Attachments.fullURL(a), to: attDir.appendingPathComponent(name))) != nil else { out.missing += 1; continue }
+                written[a.blob] = name
+                out.files += 1
+            }
+            // Files that are on the note but not placed in its text are listed at the end, so nothing is left behind.
+            let inText = blobsIn(n.body)
+            var seen = Set<String>()
+            let loose = atts.filter { $0.noteId == n.id && !inText.contains($0.blob) && seen.insert($0.blob).inserted }
+            let body = ([n.body.trimmingCharacters(in: .newlines)] + loose.map { mediaMark($0.name, $0.file, $0.isImage) }).filter { !$0.isEmpty }.joined(separator: "\n\n")
+            let doc = NoteDoc(title: n.title.trimmingCharacters(in: .whitespaces), body: linkOut(body, written), tags: n.tags.components(separatedBy: ","),
+                              created: n.createdAt, updated: n.updatedAt, favorite: n.favorite, label: n.label, paper: n.paper, locked: n.locked, quick: n.quick)
+            let shown = n.title.isEmpty ? (plainPreview(n.body).components(separatedBy: "\n").first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? "Untitled") : n.title
+            var url = dir.appendingPathComponent(freeName(safeFileName(shown), ".md", &used))
+            // Never writes over a file that is already in the folder.
+            while fm.fileExists(atPath: url.path) { url = dir.appendingPathComponent(freeName(safeFileName(shown), ".md", &used)) }
+            if (try? writeDoc(doc).write(to: url, atomically: true, encoding: .utf8)) != nil {
+                try? fm.setAttributes([.creationDate: Dates.date(n.createdAt), .modificationDate: Dates.date(n.updatedAt)], ofItemAtPath: url.path)
+                out.notes += 1
+            }
+        }
     }
-    return count
+    return out
+}
+
+private let textEnds: Set<String> = ["md", "markdown", "mdown", "txt", "text"]
+
+/// Brings in Markdown files and whole folders: an export from this app, an Obsidian vault, or any folder of Markdown files.
+func importNotes(_ picked: [URL], into notebook: String?, store: Store) async -> ExchangeResult {
+    struct Found { var path: String; var url: URL }
+    let fm = FileManager.default
+    var out = ExchangeResult()
+    var texts: [(Found, Bool, [Found])] = []   // file, whether it came with a folder, the files around it
+    for u in picked {
+        var isDir: ObjCBool = false
+        fm.fileExists(atPath: u.path, isDirectory: &isDir)
+        if !isDir.boolValue {
+            // The files beside a single note are looked through too, for its pictures.
+            let here = u.deletingLastPathComponent()
+            let near = localFiles(here, depth: 2).filter { !textEnds.contains($0.1.pathExtension.lowercased()) }.map { Found(path: $0.0, url: $0.1) }
+            texts.append((Found(path: u.lastPathComponent, url: u), false, near))
+            continue
+        }
+        let all = localFiles(u, depth: 12).map { Found(path: $0.0, url: $0.1) }
+        let others = all.filter { !textEnds.contains($0.url.pathExtension.lowercased()) }
+        for f in all where textEnds.contains(f.url.pathExtension.lowercased()) { texts.append((f, true, others)) }
+    }
+    let (existing, books) = await MainActor.run { (store.notes, store.notebooks) }
+    func key(_ t: String, _ b: String) -> String { t.trimmingCharacters(in: .whitespacesAndNewlines) + "\u{0}" + b.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var have = Set(existing.map { key($0.title, $0.body) })
+    var folders: [String: String] = [:]
+    for b in books { folders[b.name.lowercased()] = b.id }
+    for (f, inFolder, others) in texts {
+        guard let data = try? Data(contentsOf: f.url), data.count < 5_000_000, !data.prefix(4000).contains(0) else { continue }
+        let d = readDoc(String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self), f.url.deletingPathExtension().lastPathComponent)
+        let id = UUID().uuidString
+        let dir = (f.path as NSString).deletingLastPathComponent
+        let body = NSMutableString(string: d.body)
+        var files: [Attachment] = []
+        for r in localRefs(d.body).reversed() {
+            guard let p = resolveRef(r.path, dir, others.map { $0.path }), let hit = others.first(where: { $0.path == p }),
+                  let a = Attachments.put(hit.url, noteId: id) else { out.missing += 1; continue }
+            if !files.contains(where: { $0.blob == a.blob }) { files.append(a) }
+            body.replaceCharacters(in: r.range, with: mediaMark(r.name, a.file, a.isImage))
+        }
+        let text = body as String
+        if !have.insert(key(d.title, text)).inserted { out.skipped += 1; continue }
+        let made = d.created ?? d.updated ?? nowMs()
+        let folder = inFolder ? dir.components(separatedBy: "/").filter { !$0.isEmpty }.joined(separator: " / ") : ""
+        let atts = files, known = folders[folder.lowercased()]
+        let nb: String? = await MainActor.run {
+            let nb = folder.isEmpty ? (inFolder ? nil : notebook) : (known ?? store.addNotebook(folder))
+            store.bring(Note(id: id, title: d.title, body: text, notebookId: nb, label: d.label, paper: d.paper >= 0 ? d.paper : Int.random(in: 0..<Palette.paper.count),
+                             favorite: d.favorite, quick: d.quick, trashedAt: nil, createdAt: made, updatedAt: max(d.updated ?? made, made),
+                             locked: d.locked && Gate.available(), tags: d.tags.joined(separator: ", ")), atts)
+            return nb
+        }
+        if !folder.isEmpty, let nb { folders[folder.lowercased()] = nb }
+        out.notes += 1; out.files += files.count
+    }
+    await MainActor.run { store.finish() }
+    return out
+}
+
+/// Every file under `root` as (path from root, address). Hidden folders such as .obsidian are skipped.
+private func localFiles(_ root: URL, depth: Int) -> [(String, URL)] {
+    var out: [(String, URL)] = []
+    func walk(_ u: URL, _ path: String, _ left: Int) {
+        guard left > 0, out.count < 20_000 else { return }
+        let kids = (try? FileManager.default.contentsOfDirectory(at: u, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
+        for k in kids {
+            let p = path.isEmpty ? k.lastPathComponent : path + "/" + k.lastPathComponent
+            if (try? k.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true { walk(k, p, left - 1) } else { out.append((p, k)) }
+        }
+    }
+    walk(root, "", depth)
+    return out
+}
+
+/// Asks for a folder and exports there.
+func askAndExport(_ notes: [Note], store: Store) {
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.canCreateDirectories = true
+    panel.prompt = "Export Here"
+    panel.message = "Your notes are saved as Markdown with their pictures and files. The folder opens in Obsidian and similar apps."
+    let go = {
+        guard panel.runModal() == .OK, let dir = panel.url else { return }
+        Task { let r = await exportNotes(notes, to: dir, store: store); await MainActor.run { tell(r.exported.0, r.exported.1) } }
+    }
+    // Exported files are not locked, so locked notes ask first.
+    if notes.contains(where: { store.isLocked($0) }) && Gate.available() { Gate.require("Export locked notes", go) } else { go() }
 }
 
 /// A round selector: an empty ring, or a ring with a blue dot.

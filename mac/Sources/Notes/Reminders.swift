@@ -70,8 +70,7 @@ struct Reminder: Identifiable, Equatable {
 
     /// How far off the time is, for the early heads-up: "Tomorrow", "In 3 days, 5:00 PM", "In 1 hour".
     static func leadText(_ minutes: Int, allDay: Bool, at: Int64) -> String {
-        let f = DateFormatter(); f.dateFormat = "h:mm a"
-        let time = f.string(from: Date(timeIntervalSince1970: Double(at) / 1000))
+        let time = Dates.time(at)
         let days = minutes / 1440
         let when: String
         if minutes < 1440 { when = minutes % 60 == 0 ? "In \(minutes / 60) hour\(minutes >= 120 ? "s" : "")" : "In \(minutes) minutes" }
@@ -187,8 +186,7 @@ enum Recur {
             return "Every " + weekdayShort.enumerated().filter { mask & (1 << $0.offset) != 0 }.map { $0.element }.joined(separator: ", ")
         case .monthly: return "Every month on the " + ordinal(cal.component(.day, from: a))
         case .yearly:
-            let f = DateFormatter(); f.dateFormat = "d MMM"
-            return "Every year on " + f.string(from: a)
+            return "Every year on " + Dates.format("dMMM", a)
         }
     }
 
@@ -200,23 +198,7 @@ enum Recur {
 
 /// "Today", "Tomorrow", "Friday", "Fri 12 Mar" or "12 Mar 2028", plus the time unless it is all day.
 func whenText(_ t: Int64, allDay: Bool, now: Int64 = nowMs()) -> String {
-    let cal = Calendar.current
-    let d = date(t), n = date(now)
-    let diff = cal.dateComponents([.day], from: cal.startOfDay(for: n), to: cal.startOfDay(for: d)).day ?? 0
-    let f = DateFormatter()
-    var day: String
-    switch diff {
-    case 0: day = "Today"
-    case 1: day = "Tomorrow"
-    case -1: day = "Yesterday"
-    case 2...6: f.dateFormat = "EEEE"; day = f.string(from: d)
-    default:
-        f.dateFormat = cal.component(.year, from: d) == cal.component(.year, from: n) ? "EEE d MMM" : "d MMM yyyy"
-        day = f.string(from: d)
-    }
-    if allDay { return day }
-    f.dateFormat = "h:mm a"
-    return day + ", " + f.string(from: d)
+    allDay ? Dates.day(t, now: now) : Dates.day(t, now: now) + ", " + Dates.time(t)
 }
 
 // MARK: - Suggestions
@@ -666,8 +648,7 @@ enum MorningSummary {
         let overdue = reminders.filter { $0.overdue(start) }
         let tomorrow = reminders.filter { ($0.category == .birthday || $0.category == .anniversary) && ($0.next(after: end - 1).map { $0 < end + 86_400_000 } ?? false) }
         if today.isEmpty && overdue.isEmpty && tomorrow.isEmpty { return nil }
-        let f = DateFormatter(); f.dateFormat = "h:mm a"
-        var lines = today.map { (r, t) in (r.allDay ? "Today" : f.string(from: Date(timeIntervalSince1970: Double(t) / 1000))) + "  " + (r.title.isEmpty ? "Reminder" : r.title) }
+        var lines = today.map { (r, t) in (r.allDay ? "Today" : Dates.time(t)) + "  " + (r.title.isEmpty ? "Reminder" : r.title) }
         if !overdue.isEmpty { lines.append("Overdue: " + overdue.map { $0.title.isEmpty ? "Reminder" : $0.title }.joined(separator: ", ")) }
         lines += tomorrow.map { "Tomorrow  " + $0.title }
         let title = today.isEmpty ? "Nothing due today" : (today.count == 1 ? "1 reminder today" : "\(today.count) reminders today")

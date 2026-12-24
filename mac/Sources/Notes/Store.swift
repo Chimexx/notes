@@ -5,7 +5,11 @@ final class Store: ObservableObject {
     let db = Database()
     @Published var notes: [Note] = []
     @Published var notebooks: [Notebook] = []
-    @Published var attachments: [Attachment] = []
+    @Published var attachments: [Attachment] = [] {
+        didSet { covers = Dictionary(attachments.filter { $0.isImage }.map { ($0.noteId, $0) }, uniquingKeysWith: { a, _ in a }) }
+    }
+    /// The first picture of each note, for its card.
+    private(set) var covers: [String: Attachment] = [:]
 
     init() { SyncEngine.shared.store = self; reload() }
 
@@ -37,8 +41,36 @@ final class Store: ObservableObject {
         m.updatedAt = nowMs()
         db.save(m)
         db.snapshot(m, device: "mac")
+        adopt(m.id, m.body)
         changed()
     }
+
+    /// Pictures and files belong to a note through its list of attachments. When text that shows them is copied into
+    /// another note, that note gets its own entry, so deleting the first note never takes the file from the second.
+    func adopt(_ id: String, _ body: String) {
+        let need = blobsIn(body)
+        if need.isEmpty { return }
+        let all = db.attachments()
+        for b in need.subtracting(all.filter { $0.noteId == id }.map { $0.blob }) {
+            if var a = all.first(where: { $0.blob == b }) { a.id = UUID().uuidString; a.noteId = id; a.updated = nowMs(); db.saveAttachment(a) }
+        }
+    }
+
+    /// Gives a copied note its own hold on the first note's files that are not placed in the text.
+    func lend(from: String, to: String) {
+        let all = db.attachments(), own = Set(all.filter { $0.noteId == to }.map { $0.blob })
+        for var a in all where a.noteId == from && !own.contains(a.blob) { a.id = UUID().uuidString; a.noteId = to; a.updated = nowMs(); db.saveAttachment(a) }
+        changed()
+    }
+
+    /// Saves a note from outside with its own dates. Call `finish` after the last one.
+    func bring(_ n: Note, _ files: [Attachment]) {
+        for a in files { db.saveAttachment(a) }
+        db.save(n)
+        db.snapshot(n, device: "mac", at: n.updatedAt)
+        for a in files { Attachments.readLater(a, store: self) }
+    }
+    func finish() { changed() }
 
     func versions(_ id: String) -> [Version] { db.versions(id) }
 

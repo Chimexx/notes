@@ -149,7 +149,7 @@ private struct FileHitRow: View {
                 if let img = NSImage(contentsOf: Attachments.thumbURL(hit.attachment)) {
                     Image(nsImage: img).resizable().scaledToFill()
                 } else {
-                    Glyph(g: hit.attachment.isPdf ? .note : .image, size: 22, color: Mac.muted)
+                    Glyph(g: hit.attachment.isImage ? .image : .note, size: 22, color: Mac.muted)
                 }
             }
             .frame(width: 58, height: 58).background(Mac.hover).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -159,7 +159,7 @@ private struct FileHitRow: View {
                     Text(highlighted((hit.attachment.isPdf ? "" : "Text in the picture: ") + snippetAround(hit.snippet, query, before: 30, after: 60), query))
                         .font(.system(size: 13)).foregroundStyle(Mac.muted).lineLimit(2)
                 }
-                Text(hit.attachment.isPdf ? (hit.page > 0 ? "PDF, page \(hit.page) · in \(hit.noteTitle)" : "PDF · in \(hit.noteTitle)") : "Image · in \(hit.noteTitle)")
+                Text(hit.attachment.isPdf ? (hit.page > 0 ? "PDF, page \(hit.page) · in \(hit.noteTitle)" : "PDF · in \(hit.noteTitle)") : "\(hit.attachment.isImage ? "Image" : hit.attachment.ext.uppercased()) · in \(hit.noteTitle)")
                     .font(.system(size: 12)).foregroundStyle(Mac.muted)
             }
         }

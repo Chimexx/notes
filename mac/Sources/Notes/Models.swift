@@ -85,16 +85,7 @@ func lineChanges(older: String, newer: String) -> (added: [String], removed: [St
     return (added, o)
 }
 
-func whenText(_ at: Int64) -> String {
-    let d = Date(timeIntervalSince1970: Double(at) / 1000)
-    let f = DateFormatter()
-    f.dateFormat = "HH:mm"
-    let time = f.string(from: d)
-    if Calendar.current.isDateInToday(d) { return "Today, \(time)" }
-    if Calendar.current.isDateInYesterday(d) { return "Yesterday, \(time)" }
-    f.dateFormat = "MMM d, HH:mm"
-    return f.string(from: d)
-}
+func whenText(_ at: Int64) -> String { Dates.dayTime(at) }
 
 /// True when the text has something like "Password: example-pass-123" in it.
 func looksPrivate(_ text: String) -> Bool {
@@ -130,4 +121,7 @@ struct Attachment: Identifiable, Equatable {
     var deleted: Bool = false
     var ocr: String = ""
     var isPdf: Bool { mime == "application/pdf" }
+    var isImage: Bool { mime.hasPrefix("image/") }
+    /// The file's name in Drive, which is also how a note's text points at it.
+    var file: String { "att-\(blob).\(ext)" }
 }

@@ -281,128 +281,65 @@ struct ReminderEditorSheet: View {
     var body: some View {
         let d = draft
         let next = d.next()
-        VStack(spacing: 0) {
-            // A standard macOS settings-style form: grouped sections, native fields, pickers and toggles.
-            Form {
-                Section {
-                    TextField("Title", text: $title, prompt: Text("What should I remind you about?"))
-                        .onChange(of: title) { _ in chosen = nil }
-                    TextField("Notes", text: $details, prompt: Text("Optional"), axis: .vertical)
-                        .lineLimit(1...4)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                TextField("What should I remind you about?", text: $title, axis: .vertical)
+                    .textFieldStyle(.plain).font(.system(size: 21, weight: .semibold)).lineLimit(1...3)
+                    .onChange(of: title) { _ in chosen = nil }
+                Button(action: { pinned.toggle() }) {
+                    Glyph(g: .pin, size: 18, color: pinned ? Palette.blue : Mac.muted, fill: pinned)
+                        .frame(width: 32, height: 32).background(Circle().fill(pinned ? Palette.blue.opacity(0.14) : Mac.hover)).contentShape(Circle())
                 }
-
-                Section {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(Suggest.choices(title)) { s in
-                                Button(action: { apply(s) }) {
-                                    if s.detected { Label(s.label, systemImage: "sparkles") } else { Text(s.label) }
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .tint(s.detected || chosen == s.label ? .accentColor : nil)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-                } header: {
-                    Text("Suggestions")
-                } footer: {
-                    if !title.isEmpty, Suggest.parse(title) != nil {
-                        Text("The first suggestion comes from what you typed.").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-
-                Section {
-                    DatePicker("Date", selection: $at, displayedComponents: .date)
-                    Toggle("All day", isOn: $allDay)
-                    if !allDay {
-                        DatePicker("Time", selection: $at, displayedComponents: .hourAndMinute)
-                    }
-                    Picker("Repeat", selection: $rule) {
-                        Text("Never").tag(RepeatRule.none)
-                        Divider()
-                        Text("Every day").tag(RepeatRule.daily)
-                        Text("Every week").tag(RepeatRule.weekly)
-                        Text("Every month").tag(RepeatRule.monthly)
-                        Text("Every year").tag(RepeatRule.yearly)
-                    }
-                    .onChange(of: rule) { _ in chosen = nil }
-                    if rule == .weekly {
-                        let own = Recur.bit(Calendar.current.component(.weekday, from: at))
-                        let mask = weekdays == 0 ? own : weekdays
-                        LabeledContent("On") {
-                            HStack(spacing: 4) {
-                                ForEach(0..<7, id: \.self) { i in
-                                    Toggle(String(weekdayShort[i].prefix(2)), isOn: Binding(
-                                        get: { mask & (1 << i) != 0 },
-                                        set: { _ in let m = mask ^ (1 << i); weekdays = m == 0 ? own : m }
-                                    ))
-                                    .toggleStyle(.button)
-                                    .controlSize(.small)
-                                }
-                            }
-                        }
-                    }
-                } header: {
-                    Text("When")
-                } footer: {
-                    HStack(spacing: 6) {
-                        Image(systemName: next == nil ? "exclamationmark.triangle.fill" : "bell.fill")
-                            .foregroundStyle(next == nil ? Color.orange : Color.accentColor)
-                        Text(next == nil ? "This time has passed. Pick a later time or make it repeat."
-                             : whenText(next!, allDay: allDay) + (rule == .none ? "" : " · " + Recur.describe(d)))
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                }
-
-                Section {
-                    Picker("Early alert", selection: Binding(
-                        get: { Reminder.earlyFor(early, allDay: allDay, category: category) },
-                        set: { early = $0 })) {
-                        ForEach(Reminder.earlyChoices.filter { !(allDay && $0.0 > 0 && $0.0 < 1440) }, id: \.0) { c in
-                            Text(c.1).tag(c.0)
-                        }
-                    }
-                    Picker("Keep reminding until done", selection: $nag) {
-                        Text("Off").tag(0)
-                        Text("Every 15 minutes").tag(15)
-                        Text("Every 30 minutes").tag(30)
-                        Text("Every hour").tag(60)
-                    }
-                    Picker("Category", selection: $category) {
-                        ForEach(RCategory.allCases) { c in
-                            Label { Text(c.label) } icon: { Image(systemName: "circle.fill").foregroundStyle(c.color) }.tag(c)
-                        }
-                    }
-                    Toggle("Pin to top", isOn: $pinned)
-                }
+                .buttonStyle(PressStyle()).help(pinned ? "Unpin" : "Pin to top")
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            TextField("Add notes", text: $details, axis: .vertical)
+                .textFieldStyle(.plain).font(.system(size: 13.5)).foregroundStyle(Palette.ink.opacity(0.8)).lineLimit(1...4).padding(.top, 4)
 
-            Divider()
-            HStack {
-                if !isNew {
-                    Button("Delete Reminder…", role: .destructive) { confirmDelete = true }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Suggest.choices(title)) { s in SuggestChip(s: s, on: chosen == s.label) { apply(s) } }
                 }
-                Spacer()
-                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                .padding(.vertical, 2)
+            }
+            .padding(.top, 14)
+
+            HStack(alignment: .top, spacing: 16) {
+                MonthPicker(day: $at) { chosen = nil }
+                    .padding(14).frame(width: 286)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.045)))
+                options
+            }
+            .padding(.top, 14)
+
+            HStack(spacing: 10) {
+                Glyph(g: .bell, size: 16, color: next == nil ? Color(hex: 0xE5534B) : Palette.blue)
+                Text(next == nil ? "This time has passed. Pick a later one or make it repeat."
+                     : whenText(next!, allDay: allDay) + (rule == .none ? "" : " · " + Recur.describe(d)))
+                    .font(.system(size: 12.5, weight: .medium)).foregroundStyle(next == nil ? Color(hex: 0xE5534B) : Palette.ink).lineLimit(2)
+                Spacer(minLength: 10)
+                if !isNew {
+                    Button(role: .destructive, action: { confirmDelete = true }) { Text("Delete") }.controlSize(.large)
+                }
+                Button("Cancel", action: close).keyboardShortcut(.cancelAction).controlSize(.large)
                 Button(isNew ? "Add Reminder" : "Save") { ReminderStore.shared.save(draft); close() }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderedProminent).controlSize(.large)
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || next == nil)
             }
-            .padding(.horizontal, 20).padding(.vertical, 14)
+            .padding(.top, 18)
         }
-        .frame(width: 480, height: 620)
+        .foregroundStyle(Palette.ink)
+        .padding(22)
+        .frame(width: 660)
+        .fixedSize(horizontal: false, vertical: true)
         .navigationTitle(isNew ? "New Reminder" : "Edit Reminder")
         .onAppear {
             guard !loaded else { return }
             loaded = true
             title = initial.title; details = initial.details
-            at = initial.anchor > 0 ? Date(timeIntervalSince1970: Double(initial.anchor) / 1000)
-                : Calendar.current.date(bySettingHour: min(23, Calendar.current.component(.hour, from: Date()) + 1), minute: 0, second: 0, of: Date()) ?? Date().addingTimeInterval(3600)
+            // The next full hour, which late in the evening is tomorrow.
+            at = initial.anchor > 0 ? Dates.date(initial.anchor)
+                : Calendar.current.nextDate(after: Date(), matching: DateComponents(minute: 0, second: 0), matchingPolicy: .nextTime) ?? Date().addingTimeInterval(3600)
             allDay = initial.allDay; rule = initial.repeatRule; weekdays = initial.weekdays; early = initial.early; nag = initial.nag
             category = initial.category; pinned = initial.pinned
         }
@@ -412,10 +349,228 @@ struct ReminderEditorSheet: View {
         } message: { Text("It is removed from all your devices.") }
     }
 
+    private var options: some View {
+        VStack(spacing: 0) {
+            OptionRow(g: .cal, label: "Date") {
+                DatePicker("", selection: $at, displayedComponents: .date).labelsHidden().datePickerStyle(.field)
+            }
+            OptionRow(g: .clock, label: "All day") { Toggle("", isOn: $allDay).labelsHidden().toggleStyle(.switch).controlSize(.small) }
+            if !allDay {
+                OptionRow(g: nil, label: "Time") {
+                    HStack(spacing: 6) {
+                        DatePicker("", selection: $at, displayedComponents: .hourAndMinute).labelsHidden().datePickerStyle(.field)
+                        Menu {
+                            ForEach(0..<48, id: \.self) { i in Button(Dates.time(hour: i / 2, minute: i % 2 * 30)) { set(hour: i / 2, minute: i % 2 * 30) } }
+                        } label: { Glyph(g: .chevR, size: 11, color: Mac.muted).rotationEffect(.degrees(90)).frame(width: 18, height: 20).contentShape(Rectangle()) }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Common times")
+                    }
+                }
+            }
+            OptionRow(g: .cycle, label: "Repeat") {
+                Picker("", selection: $rule) {
+                    Text("Never").tag(RepeatRule.none)
+                    Divider()
+                    Text("Every day").tag(RepeatRule.daily)
+                    Text("Every week").tag(RepeatRule.weekly)
+                    Text("Every month").tag(RepeatRule.monthly)
+                    Text("Every year").tag(RepeatRule.yearly)
+                }
+                .labelsHidden().fixedSize()
+                .onChange(of: rule) { _ in chosen = nil }
+            }
+            if rule == .weekly {
+                let own = Recur.bit(Calendar.current.component(.weekday, from: at))
+                let mask = weekdays == 0 ? own : weekdays
+                HStack(spacing: 5) {
+                    ForEach(0..<7, id: \.self) { i in
+                        let on = mask & (1 << i) != 0
+                        Button(action: { let m = mask ^ (1 << i); weekdays = m == 0 ? own : m }) {
+                            Text(String(weekdayShort[i].prefix(1))).font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? Color.white : Palette.ink)
+                                .frame(width: 28, height: 28).background(Circle().fill(on ? Palette.blue : Color.primary.opacity(0.07))).contentShape(Circle())
+                        }
+                        .buttonStyle(.plain).help(weekdayShort[i])
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, 10)
+            }
+            OptionRow(g: .bell, label: "Early alert") {
+                Picker("", selection: Binding(get: { Reminder.earlyFor(early, allDay: allDay, category: category) }, set: { early = $0 })) {
+                    ForEach(Reminder.earlyChoices.filter { !(allDay && $0.0 > 0 && $0.0 < 1440) }, id: \.0) { c in Text(c.1).tag(c.0) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            OptionRow(g: .sync, label: "Until done") {
+                Picker("", selection: $nag) {
+                    Text("Remind once").tag(0)
+                    Text("Every 15 minutes").tag(15)
+                    Text("Every 30 minutes").tag(30)
+                    Text("Every hour").tag(60)
+                }
+                .labelsHidden().fixedSize().help("Keep reminding until it is marked done")
+            }
+            OptionRow(g: .tag, label: "Category", last: true) {
+                HStack(spacing: 7) {
+                    Circle().fill(category.color).frame(width: 9, height: 9)
+                    Picker("", selection: $category) { ForEach(RCategory.allCases) { c in Text(c.label).tag(c) } }.labelsHidden().fixedSize()
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.primary.opacity(0.045)))
+    }
+
+    private func set(hour: Int, minute: Int) {
+        at = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: at) ?? at
+        chosen = nil
+    }
+
     private func apply(_ s: WhenChoice) {
         at = Date(timeIntervalSince1970: Double(s.at) / 1000)
         allDay = s.allDay; rule = s.repeatRule; weekdays = s.weekdays
         if let c = s.category { category = c }
         chosen = s.label
+    }
+}
+
+/// One setting: an icon, its name, and the control on the right.
+private struct OptionRow<Control: View>: View {
+    let g: G?
+    let label: String
+    var last = false
+    @ViewBuilder let control: () -> Control
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                if let g { Glyph(g: g, size: 16, color: Mac.muted) } else { Color.clear.frame(width: 16, height: 16) }
+                Text(label).font(.system(size: 13, weight: .medium))
+                Spacer(minLength: 8)
+                control()
+            }
+            .frame(height: 42)
+            if !last { Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 1).padding(.leading, 26) }
+        }
+    }
+}
+
+private struct SuggestChip: View {
+    let s: WhenChoice
+    let on: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if s.detected { Glyph(g: .sparkle, size: 12, color: Palette.blue) }
+                Text(s.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(s.detected || on ? Palette.blue : Palette.ink)
+            }
+            .padding(.horizontal, 12).frame(height: 28)
+            .background(Capsule().fill(s.detected || on ? Palette.blue.opacity(0.13) : Color.primary.opacity(0.06)))
+            .overlay(Capsule().stroke(on ? Palette.blue : Color.clear, lineWidth: 1))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+}
+
+/// A month of days, starting on the Mac's own first day of the week. Clicking the month's name opens the months and
+/// years, so a far-off birthday takes three clicks. Changing the day keeps the time.
+struct MonthPicker: View {
+    @Binding var day: Date
+    var picked: () -> Void = {}
+    @Local private var shown: Date? = nil
+    @Local private var months = false
+
+    private let cal = Calendar.current
+    private var month: Date { cal.dateInterval(of: .month, for: shown ?? day)?.start ?? day }
+
+    private func pick(_ d: Date) {
+        let t = cal.dateComponents([.hour, .minute], from: day)
+        day = cal.date(bySettingHour: t.hour ?? 9, minute: t.minute ?? 0, second: 0, of: d) ?? d
+        shown = nil
+        picked()
+    }
+    private func move(_ n: Int) { shown = cal.date(byAdding: months ? .year : .month, value: n, to: month) }
+
+    private func arrow(_ g: G, _ n: Int) -> some View {
+        Button(action: { move(n) }) { Glyph(g: g, size: 14, color: Palette.ink).frame(width: 28, height: 28).contentShape(Rectangle()) }.buttonStyle(PressStyle())
+    }
+
+    private func quick(_ t: String, _ n: Int) -> some View {
+        let d = cal.date(byAdding: .day, value: n, to: Date()) ?? Date()
+        let on = cal.isDate(d, inSameDayAs: day)
+        return Button(action: { pick(d) }) {
+            Text(t).font(.system(size: 11.5, weight: .medium)).foregroundStyle(on ? Palette.blue : Palette.ink)
+                .frame(maxWidth: .infinity).frame(height: 26)
+                .background(Capsule().fill(on ? Palette.blue.opacity(0.14) : Color.primary.opacity(0.06))).contentShape(Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 6) { quick("Today", 0); quick("Tomorrow", 1); quick("Next week", 7) }.padding(.bottom, 2)
+            HStack(spacing: 2) {
+                Button(action: { months.toggle() }) {
+                    HStack(spacing: 5) {
+                        Text(Dates.format(months ? "yyyy" : "LLLLyyyy", month)).font(.system(size: 14, weight: .semibold))
+                        Glyph(g: .chevR, size: 10, color: Palette.blue).rotationEffect(.degrees(months ? -90 : 90))
+                    }
+                    .padding(.leading, 6).frame(height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                arrow(.chevL, -1)
+                arrow(.chevR, 1)
+            }
+            if months {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 8) {
+                    ForEach(0..<12, id: \.self) { k in
+                        let m = cal.date(byAdding: .month, value: k, to: cal.dateInterval(of: .year, for: month)?.start ?? month) ?? month
+                        let on = cal.isDate(m, equalTo: day, toGranularity: .month)
+                        Button(action: { shown = m; months = false }) {
+                            Text(Dates.format("LLL", m)).font(.system(size: 13, weight: .medium)).foregroundStyle(on ? Color.white : Palette.ink)
+                                .frame(maxWidth: .infinity).frame(height: 40)
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? Palette.blue : Color.primary.opacity(0.05))).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(height: 210, alignment: .top)
+            } else {
+                let lead = (cal.component(.weekday, from: month) - cal.firstWeekday + 7) % 7
+                let count = cal.range(of: .day, in: .month, for: month)?.count ?? 30
+                VStack(spacing: 0) {
+                    HStack(spacing: 0) {
+                        ForEach(0..<7, id: \.self) { k in
+                            Text(cal.veryShortStandaloneWeekdaySymbols[(cal.firstWeekday - 1 + k) % 7]).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Mac.muted).frame(maxWidth: .infinity)
+                        }
+                    }
+                    .frame(height: 18)
+                    // Always six rows, so the window does not jump from month to month.
+                    ForEach(0..<6, id: \.self) { row in
+                        HStack(spacing: 0) {
+                            ForEach(0..<7, id: \.self) { col in
+                                let n = row * 7 + col - lead
+                                if n >= 0 && n < count { cell(cal.date(byAdding: .day, value: n, to: month) ?? month, n + 1) }
+                                else { Color.clear.frame(maxWidth: .infinity).frame(height: 32) }
+                            }
+                        }
+                    }
+                }
+                .frame(height: 210)
+            }
+        }
+    }
+
+    private func cell(_ d: Date, _ n: Int) -> some View {
+        let on = cal.isDate(d, inSameDayAs: day), today = cal.isDateInToday(d)
+        let past = d < cal.startOfDay(for: Date())
+        return Button(action: { pick(d) }) {
+            Text("\(n)").font(.system(size: 13, weight: on || today ? .semibold : .regular))
+                .foregroundStyle(on ? Color.white : today ? Palette.blue : past ? Mac.muted.opacity(0.6) : Palette.ink)
+                .frame(width: 29, height: 29).background(Circle().fill(on ? Palette.blue : today ? Palette.blue.opacity(0.15) : Color.clear))
+                .frame(maxWidth: .infinity).frame(height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }

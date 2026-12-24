@@ -56,6 +56,12 @@ final class DriveClient {
         return id
     }
 
+    /// False when the folder is in Drive's trash or gone for good.
+    func alive(_ id: String) async throws -> Bool {
+        do { return try json(try await call("GET", "https://www.googleapis.com/drive/v3/files/\(id)?fields=trashed"))["trashed"] as? Bool != true }
+        catch SyncError.http(let c, _) where c == 404 { return false }
+    }
+
     func list(folder: String) async throws -> [RFile] {
         var out: [RFile] = []
         var page: String? = nil

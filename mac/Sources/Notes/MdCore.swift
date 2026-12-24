@@ -90,7 +90,22 @@ private func markTables(_ text: String, _ lines: inout [MdLine]) {
     }
 }
 
+private let coreLock = NSLock()
+private var lastText = ""
+private var lastLines: [MdLine] = []
+private var spanCache: [String: [Span]] = [:]
+
+/// The note's lines. One keystroke asks for these many times over, so the latest answer is kept.
 func parseMd(_ text: String) -> [MdLine] {
+    coreLock.lock()
+    if !lastText.isEmpty && text == lastText { defer { coreLock.unlock() }; return lastLines }
+    coreLock.unlock()
+    let out = readLines(text)
+    if text.utf8.count > 200 { coreLock.lock(); lastText = text; lastLines = out; coreLock.unlock() }
+    return out
+}
+
+private func readLines(_ text: String) -> [MdLine] {
     var out: [MdLine] = []
     var pos = 0
     var fence = false
@@ -352,6 +367,23 @@ func inlineSpans(_ text: String, _ l: MdLine) -> [Span] {
     if l.inCode || l.kind == .rule || l.markerEnd >= l.end || (l.kind == .table && l.label == "sep") { return [] }
     let body = text.sub(l.markerEnd, l.end)
     let o = l.markerEnd
+    // Lines that did not change are not read again, which keeps typing quick in long notes.
+    coreLock.lock()
+    let had = spanCache[body]
+    coreLock.unlock()
+    let found = had ?? readSpans(body)
+    if had == nil {
+        coreLock.lock()
+        if spanCache.count > 3000 { spanCache.removeAll() }
+        spanCache[body] = found
+        coreLock.unlock()
+    }
+    if o == 0 { return found }
+    return found.map { Span(start: o + $0.start, textStart: o + $0.textStart, textEnd: o + $0.textEnd, end: o + $0.end, style: $0.style, url: $0.url, image: $0.image) }
+}
+
+private func readSpans(_ body: String) -> [Span] {
+    let o = 0
     var out: [Span] = []
     func add(_ r: NSRange, _ mark: Int, _ close: Int, _ st: Inline) {
         let a = o + r.location, z = a + r.length
@@ -404,6 +436,56 @@ func cardLinks(_ text: String) -> [String] {
         if out.count == 3 { break }
     }
     return out
+}
+
+// MARK: - pictures, files and link cards in the text
+
+/// Attachments are written as links to the file beside the note in Drive, so other apps can follow them too.
+private let attRe = rx("^att-([0-9a-f]{16,64})\\.([a-z0-9]{1,10})$")
+func attBlob(_ url: String) -> String? { attRe.first(url).map { group(url, $0, 1) } }
+
+/// A line that holds nothing but one picture, file or web link. It is drawn as a picture or a card.
+struct Media { var line: MdLine; var url: String; var name: String; var blob: String? }
+
+func mediaOn(_ text: String, _ l: MdLine) -> Media? {
+    guard l.kind == .para, l.end - l.start >= 8 else { return nil }
+    let links = inlineSpans(text, l).filter { $0.url != nil }
+    guard links.count == 1, let sp = links.first, let u = sp.url else { return nil }
+    guard (text.sub(l.start, sp.start) + text.sub(sp.end, l.end)).trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+    let blob = attBlob(u)
+    guard blob != nil || isWeb(u) else { return nil }
+    return Media(line: l, url: u, name: text.sub(sp.textStart, sp.textEnd), blob: blob)
+}
+
+/// The attachments a note's text shows.
+func blobsIn(_ text: String) -> Set<String> {
+    guard text.contains("(att-") else { return [] }
+    return Set(parseMd(text).flatMap { inlineSpans(text, $0) }.compactMap { $0.url.flatMap(attBlob) })
+}
+
+func mediaMark(_ name: String, _ file: String, _ image: Bool) -> String {
+    let n = name.replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")").replacingOccurrences(of: "\n", with: " ")
+    return (image ? "![" : "[") + (n.trimmingCharacters(in: .whitespaces).isEmpty ? "File" : n) + "](" + file + ")"
+}
+
+/// Puts `mark` on a line of its own at the caret, with the caret on the line after it.
+func insertMedia(_ e: Ed, _ mark: String) -> Ed {
+    let t = e.text
+    let lines = parseMd(t)
+    let l = lineAt(lines, e.hi)
+    let empty = l.kind == .para && t.sub(l.start, l.end).trimmingCharacters(in: .whitespaces).isEmpty
+    var at = l.end
+    // Inside code it goes below the block, where it can be drawn.
+    if l.inCode { at = (lines.first { $0.start >= l.start && $0.kind == .fence && !$0.opens } ?? lines[lines.count - 1]).end }
+    let head = empty ? t.sub(0, l.start) : t.sub(0, at) + "\n"
+    let tail = t.sub(empty ? l.end : at, t.n)
+    return Ed(head + mark + (tail.hasPrefix("\n") ? tail : "\n" + tail), head.n + mark.n + 1)
+}
+
+/// Takes every line showing `blob` out of the text.
+func removeMedia(_ text: String, _ blob: String) -> String {
+    guard let l = parseMd(text).first(where: { mediaOn(text, $0)?.blob == blob }) else { return text }
+    return removeMedia(text.sub(0, l.start) + text.sub(min(l.end + 1, text.n), text.n), blob)
 }
 
 /// "https://www.example.com/a/b" -> "example.com".
@@ -596,6 +678,8 @@ func insertDivider(_ e: Ed) -> Ed {
 func snapCaret(_ e: Ed, from: Int = -1) -> Ed {
     guard e.caret else { return e }
     let l = lineAt(parseMd(e.text), e.a)
+    // A picture or file is one thing: the caret stands before it or after it.
+    if e.a > l.start && e.a < l.end && mediaOn(e.text, l)?.blob != nil { return Ed(e.text, from == l.end ? l.start : l.end) }
     guard l.drawnMarker && e.a < l.markerEnd else { return e }
     // Moving left from the start of the text goes on to the end of the line above.
     if from == l.markerEnd && l.start > 0 { return Ed(e.text, l.start - 1) }
@@ -614,6 +698,9 @@ func mdInput(_ old: Ed, _ new: Ed) -> Ed {
         let d = new.a
         if d >= 0 && d < ot.n && (ot.sub(0, d) + ot.sub(d + 1, ot.n)) == nt {
             let l = lineAt(parseMd(ot), d)
+            if d < l.end && mediaOn(ot, l)?.blob != nil { return Ed(ot.sub(0, l.start) + ot.sub(l.end, ot.n), l.start) }
+            // Joining a line onto a picture would break it, so the caret only steps up to it.
+            if d == l.end && ot.u(d) == 10 && d + 1 < ot.n && ot.u(d + 1) != 10 && mediaOn(ot, l)?.blob != nil { return Ed(ot, l.end) }
             if l.drawnMarker && d >= l.start && d < l.markerEnd {
                 if l.isList && !l.indent.isEmpty { return shiftIndent(Ed(ot, l.markerEnd), inward: false) }
                 return Ed(ot.sub(0, l.start) + ot.sub(l.markerEnd, ot.n), l.start)
@@ -627,6 +714,10 @@ func mdInput(_ old: Ed, _ new: Ed) -> Ed {
             if typed == "\n" { return enter(old, p) ?? new }
             // Text typed on a fence line goes onto its own line, outside the card.
             let f = lineAt(parseMd(ot), p)
+            if mediaOn(ot, f)?.blob != nil {
+                return p == f.start ? Ed(ot.sub(0, p) + typed + "\n" + ot.sub(p, ot.n), p + typed.n)
+                    : Ed(ot.sub(0, f.end) + "\n" + typed + ot.sub(f.end, ot.n), f.end + 1 + typed.n)
+            }
             if f.kind == .fence && !f.opens && p == f.end {
                 return Ed(ot.sub(0, p) + "\n" + typed + ot.sub(p, ot.n), p + 1 + typed.n)
             }
@@ -694,6 +785,10 @@ func plainPreview(_ md: String) -> String {
     for l in parseMd(md) {
         if l.kind == .fence || l.kind == .rule || (l.kind == .table && l.label == "sep") { continue }
         if l.kind == .code { out.append(md.sub(l.start, l.end)); continue }
+        if let m = mediaOn(md, l), m.blob != nil {
+            if !md.starts("!", at: l.start) { out.append("\u{1F4CE} " + m.name) }
+            continue
+        }
         var lead = ""
         if l.kind == .check { lead = l.indent + (l.checked ? "\u{2611} " : "\u{2610} ") }
         if l.kind == .bullet { lead = l.indent + "\u{2022} " }

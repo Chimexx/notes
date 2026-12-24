@@ -87,14 +87,26 @@ struct QuickCaptureView: View {
         n.locked = locked
         n.tags = tags.trimmingCharacters(in: .whitespaces)
         store.update(n)
-        for f in files { Attachments.add(f, noteId: n.id, store: store) }
+        place(files, in: n.id, store)
         saved = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { close() }
     }
 
+    /// Adds the files one after another, each at the end of the note.
+    private func place(_ files: [URL], in id: String, _ store: Store) {
+        guard let f = files.first else { return }
+        Attachments.add(f, noteId: id, store: store) { a in
+            if let a, var n = store.note(id) {
+                n.body = [n.body.trimmingCharacters(in: .newlines), mediaMark(a.name, a.file, a.isImage)].filter { !$0.isEmpty }.joined(separator: "\n") + "\n"
+                store.update(n)
+            }
+            place(Array(files.dropFirst()), in: id, store)
+        }
+    }
+
     private func attach(_ types: [String]) {
         let p = NSOpenPanel()
-        p.allowedContentTypes = types.compactMap { UTType(filenameExtension: $0) }
+        if !types.isEmpty { p.allowedContentTypes = types.compactMap { UTType(filenameExtension: $0) } }
         p.allowsMultipleSelection = true
         if p.runModal() == .OK { files += p.urls }
     }
@@ -140,7 +152,7 @@ struct QuickCaptureView: View {
                 .padding(.bottom, 2)
                 HStack(spacing: 6) {
                     IconButton(g: .image, tint: Palette.paperInk, help: "Add a picture") { attach(["png", "jpg", "jpeg", "heic", "webp"]) }
-                    IconButton(g: .clip, tint: Palette.paperInk, help: "Add a PDF") { attach(["pdf"]) }
+                    IconButton(g: .clip, tint: Palette.paperInk, help: "Add any file") { attach([]) }
                     IconButton(g: .tag, tint: tagsOpen || !tags.isEmpty ? Palette.blue : Palette.paperInk, help: "Tags") { tagsOpen.toggle() }
                     IconButton(g: .lock, tint: locked ? Palette.blue : Palette.paperInk, help: "Lock note") {
                         if Gate.available() { locked.toggle() }
