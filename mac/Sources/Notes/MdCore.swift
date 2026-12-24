@@ -40,7 +40,7 @@ struct Ed: Equatable {
     var caret: Bool { a == b }
 }
 
-enum Block { case para, h1, h2, h3, check, bullet, number, quote, rule, fence, code }
+enum Block { case para, h1, h2, h3, check, bullet, number, quote, rule, fence, code, table }
 
 /// One line of the note. `end` excludes the line break. `markerEnd` is where the line's own text starts.
 struct MdLine {
@@ -50,7 +50,7 @@ struct MdLine {
     var indent = ""
     var markerEnd: Int
     var checked = false
-    /// The number written in a numbered line, or the language after an opening fence.
+    /// The number in a numbered line, the language after an opening fence, or "head", "sep" or "row" in a table.
     var label = ""
     /// For fence lines: true when this fence opens a block.
     var opens = false
@@ -69,10 +69,26 @@ struct MdLine {
 private let reCheck = rx("^([ \\t]*)[-*+] \\[([ xX])\\](?: |$)")
 private let reBullet = rx("^([ \\t]*)[-*+] ")
 private let reNumber = rx("^([ \\t]*)(\\d{1,9})[.)] ")
-private let reHead = rx("^(#{1,3}) ")
-private let reQuote = rx("^> ?")
+private let reHead = rx("^(#{1,6}) ")
+private let reQuote = rx("^(?:> ?)+")
 private let reFence = rx("^[ \\t]*(```|~~~)(.*)$")
 private let reRule = rx("^[ \\t]*(?:(?:-[ \\t]*){3,}|(?:\\*[ \\t]*){3,}|(?:_[ \\t]*){3,})$")
+
+private let reTableSep = rx("^[ \\t]*\\|?[ \\t]*:?-+:?[ \\t]*(?:\\|[ \\t]*:?-+:?[ \\t]*)*\\|?[ \\t]*$")
+
+/// A table is a line with pipes, a line of dashes and pipes under it, and every line with pipes that follows.
+private func markTables(_ text: String, _ lines: inout [MdLine]) {
+    func piped(_ l: MdLine) -> Bool { l.kind == .para && text.sub(l.start, l.end).contains("|") }
+    var i = 1
+    while i < lines.count {
+        if piped(lines[i]) && piped(lines[i - 1]) && reTableSep.whole(text.sub(lines[i].start, lines[i].end)) {
+            lines[i - 1].kind = .table; lines[i - 1].label = "head"
+            lines[i].kind = .table; lines[i].label = "sep"
+            i += 1
+            while i < lines.count && piped(lines[i]) { lines[i].kind = .table; lines[i].label = "row"; i += 1 }
+        } else { i += 1 }
+    }
+}
 
 func parseMd(_ text: String) -> [MdLine] {
     var out: [MdLine] = []
@@ -92,6 +108,7 @@ func parseMd(_ text: String) -> [MdLine] {
         }
         pos = e + 1
     }
+    if text.contains("|") { markTables(text, &out) }
     return out
 }
 
@@ -248,27 +265,189 @@ private let reUnderline = rx("<u>(.+?)</u>")
 private let reStrike = rx("~~(?=\\S)(.+?)(?<=\\S)~~")
 private let reHighlight = rx("==(?=\\S)(.+?)(?<=\\S)==")
 private let reCode = rx("`([^`\\n]+)`")
-let linkRe = rx("(?<!!)\\[([^\\]\\n]+)\\]\\(([^)\\s]+)\\)")
-private let escRe = rx("\\\\([\\\\`*_{}\\[\\]()#+\\-.!|<>~=])")
+private let linkRe = rx(#"(!?)\[([^\]\n]*)\]\((<[^>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+"[^"\n]*")?\)"#)
+private let autoRe = rx(#"(?i)<((?:https?://|mailto:)[^>\s]+)>"#)
+private let bareRe = rx(#"(?i)(?<![\w/@.])(?:https?://|www\.)(?:[^\s<>()\[\]"`]|\([^\s<>()]*\))+"#)
+private let schemeRe = rx(#"(?i)^https?://(?:www\.)?(?=\S)"#)
+private let webRe = rx(#"(?i)^https?://.+"#)
+private let openRe = rx(#"(?i)^(https?://|mailto:|tel:).+"#)
+private let escRe = rx(#"\\([\\`*_{}\[\]()#+\-.!|<>~=])"#)
+private let bothRe = rx(#"(?<![*\\])\*\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*\*(?!\*)"#)
+/// Other ways of writing bold and italic, found in imported notes. They are shown, but never typed by the app.
+private let altBoldRe = rx(#"(?<![\w_])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w_])"#)
+private let altItalicRe = rx(#"(?<![\w_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w_])"#)
 
-/// A line's text with escaped characters and inline code blanked out, so other styles do not match inside them.
-func scanText(_ line: String, for style: Inline? = nil) -> String {
-    var s = escRe.stringByReplacingMatches(in: line, range: NSRange(location: 0, length: line.n), withTemplate: "  ")
-    if style != .code {
-        let m = NSMutableString(string: s)
-        for r in reCode.all(s).reversed() {
-            m.replaceCharacters(in: r.range, with: String(repeating: " ", count: r.range.length))
-        }
-        s = m as String
-    }
-    return s
+/// Stands in for text that styles must not look inside. Neither a space nor a letter, so marks around it still match.
+private let fill = "\u{FFFC}"
+private func fills(_ n: Int) -> String { String(repeating: fill, count: n) }
+
+/// Something on a line that is drawn without its marks: a style, a link or an escaped character.
+/// [start, textStart) and [textEnd, end) are the marks; what is between them stays on screen.
+struct Span {
+    var start: Int, textStart: Int, textEnd: Int, end: Int
+    var style: Inline? = nil
+    var url: String? = nil
+    var image = false
 }
 
-/// Spans of `style` on the line, as [start, end) offsets in the whole text.
-func spansOn(_ text: String, _ l: MdLine, _ style: Inline) -> [NSRange] {
-    if l.inCode || l.kind == .rule || l.markerEnd >= l.end { return [] }
+private func blank(_ s: String, _ re: NSRegularExpression) -> String {
+    let m = NSMutableString(string: s)
+    for r in re.all(s) { m.replaceCharacters(in: r.range, with: fills(r.range.length)) }
+    return m as String
+}
+private func hideEscapesAndCode(_ line: String) -> String { blank(blank(line, escRe), reCode) }
+private func schemeLen(_ s: String) -> Int { schemeRe.first(s)?.range.length ?? 0 }
+private func isWeb(_ u: String) -> Bool { webRe.first(u) != nil }
+
+/// The links in `line`: [text](url), ![alt](url), <url> and plain web addresses. `s` is the line with code blanked.
+private func linksIn(_ line: String, _ s: String) -> [Span] {
+    var out: [Span] = []
+    func free(_ a: Int, _ z: Int) -> Bool { !out.contains { a < $0.end && z > $0.start } }
+    for m in linkRe.all(s) {
+        let label = m.range(at: 2)
+        if label.length == 0 { continue }
+        let d = m.range(at: 3)
+        var url = line.sub(d.location, d.location + d.length)
+        if url.hasPrefix("<") && url.hasSuffix(">") { url = String(url.dropFirst().dropLast()) }
+        url = escRe.stringByReplacingMatches(in: url, range: NSRange(location: 0, length: url.n), withTemplate: "$1")
+        let z = label.location + label.length
+        out.append(Span(start: m.range.location, textStart: label.location + schemeLen(line.sub(label.location, z)), textEnd: z,
+                        end: m.range.location + m.range.length, url: url, image: group(s, m, 1) == "!"))
+    }
+    for m in autoRe.all(s) {
+        let a = m.range.location, z = a + m.range.length
+        if free(a, z) {
+            let u = line.sub(a + 1, z - 1)
+            out.append(Span(start: a, textStart: a + 1 + schemeLen(u), textEnd: z - 1, end: z, url: u))
+        }
+    }
+    for m in bareRe.all(s) {
+        let a = m.range.location
+        var u = s.sub(a, a + m.range.length)
+        while let c = u.last, ".,;:!?'*~|".contains(c) { u.removeLast() }
+        if a >= 2 && s.sub(a - 2, a) == "==" && u.hasSuffix("==") { u.removeLast(2) }
+        if a >= 1 && s.sub(a - 1, a) == "_" { while u.hasSuffix("_") { u.removeLast() } }
+        let z = a + u.n
+        let rest = u.replacingOccurrences(of: "(?i)^(https?://)?(www\\.)?", with: "", options: .regularExpression)
+        if rest.isEmpty || u.contains(fill) || !free(a, z) { continue }
+        out.append(Span(start: a, textStart: a + schemeLen(u), textEnd: z, end: z, url: u.lowercased().hasPrefix("www.") ? "https://" + u : u))
+    }
+    return out.sorted { $0.start < $1.start }
+}
+
+/// A line's text with escapes, inline code and web addresses blanked out, so styles do not match inside them.
+func scanText(_ line: String, for style: Inline? = nil) -> String {
+    if style == .code { return blank(line, escRe) }
+    let s = hideEscapesAndCode(line)
+    let m = NSMutableString(string: s)
+    for l in linksIn(line, s) {
+        let from = l.textEnd == l.end ? l.start : l.textEnd
+        m.replaceCharacters(in: NSRange(location: from, length: l.end - from), with: fills(l.end - from))
+    }
+    return m as String
+}
+
+/// Everything on the line that is drawn without its marks, as offsets in the whole text.
+func inlineSpans(_ text: String, _ l: MdLine) -> [Span] {
+    if l.inCode || l.kind == .rule || l.markerEnd >= l.end || (l.kind == .table && l.label == "sep") { return [] }
     let body = text.sub(l.markerEnd, l.end)
-    return style.re.all(scanText(body, for: style)).map { NSRange(location: l.markerEnd + $0.range.location, length: $0.range.length) }
+    let o = l.markerEnd
+    var out: [Span] = []
+    func add(_ r: NSRange, _ mark: Int, _ close: Int, _ st: Inline) {
+        let a = o + r.location, z = a + r.length
+        out.append(Span(start: a, textStart: a + mark, textEnd: z - close, end: z, style: st))
+    }
+    // ***Bold and italic*** first, so that bold does not take two of its three stars.
+    let m = NSMutableString(string: scanText(body))
+    for r in bothRe.all(m as String) {
+        add(r.range, 3, 3, .bold); add(r.range, 3, 3, .italic)
+        m.replaceCharacters(in: NSRange(location: r.range.location, length: 3), with: fills(3))
+        m.replaceCharacters(in: NSRange(location: r.range.location + r.range.length - 3, length: 3), with: fills(3))
+    }
+    let s = m as String
+    for st in Inline.allCases {
+        for r in st.re.all(st == .code ? scanText(body, for: st) : s) { add(r.range, st.open.n, st.close.n, st) }
+    }
+    for r in altBoldRe.all(s) { add(r.range, 2, 2, .bold) }
+    for r in altItalicRe.all(s) { add(r.range, 1, 1, .italic) }
+    for k in linksIn(body, hideEscapesAndCode(body)) {
+        out.append(Span(start: o + k.start, textStart: o + k.textStart, textEnd: o + k.textEnd, end: o + k.end, url: k.url, image: k.image))
+    }
+    // A backslash escape shows only its character. In code and in web addresses a backslash is just a backslash.
+    let solid = out.filter { $0.style == .code || $0.url != nil }
+    for r in escRe.all(body) {
+        let a = o + r.range.location
+        let inside = solid.contains { a >= $0.start && a < $0.end && !($0.url != nil && $0.textEnd < $0.end && a >= $0.textStart && a < $0.textEnd) }
+        if !inside { out.append(Span(start: a, textStart: a + 1, textEnd: a + 2, end: a + 2)) }
+    }
+    return out
+}
+
+/// Only these open in another app when clicked.
+func canOpen(_ url: String) -> Bool { openRe.first(url) != nil }
+
+/// The link shown at `offset`, if there is one that can be opened.
+func linkAt(_ text: String, _ lines: [MdLine], _ offset: Int) -> Span? {
+    inlineSpans(text, lineAt(lines, offset)).first { s in
+        guard let u = s.url else { return false }
+        return canOpen(u) && offset >= s.textStart && offset < s.textEnd
+    }
+}
+
+/// Web links that have a line to themselves. These get a preview card above the note, three at most.
+func cardLinks(_ text: String) -> [String] {
+    var out: [String] = []
+    for l in parseMd(text) where l.kind != .table {
+        guard let sp = inlineSpans(text, l).first(where: { $0.url != nil }), let u = sp.url, isWeb(u), !out.contains(u) else { continue }
+        let around = text.sub(l.markerEnd, sp.start) + text.sub(sp.end, l.end)
+        if around.trimmingCharacters(in: .whitespaces).isEmpty { out.append(u) }
+        if out.count == 3 { break }
+    }
+    return out
+}
+
+/// "https://www.example.com/a/b" -> "example.com".
+func hostOf(_ url: String) -> String {
+    var h = url.replacingOccurrences(of: "(?i)^[a-z]+://", with: "", options: .regularExpression)
+    h = String(h.prefix { !"/?#".contains($0) })
+    if let at = h.firstIndex(of: "@") { h = String(h[h.index(after: at)...]) }
+    h = h.lowercased()
+    return h.hasPrefix("www.") ? String(h.dropFirst(4)) : h
+}
+
+/// The cells of a table line, as (offset of the cell's last character, how wide it looks without its marks).
+private func cells(_ text: String, _ l: MdLine) -> [(Int, Int)] {
+    var gone = Set<Int>()
+    for s in inlineSpans(text, l) { gone.formUnion(s.start..<s.textStart); gone.formUnion(s.textEnd..<s.end) }
+    let scan = hideEscapesAndCode(text.sub(l.start, l.end))
+    var out: [(Int, Int)] = []
+    var from = l.start
+    for i in 0..<scan.n where scan.u(i) == 124 {
+        let at = l.start + i
+        out.append((at - 1, (from..<at).filter { !gone.contains($0) }.count))
+        from = at + 1
+    }
+    if from < l.end { out.append((l.end - 1, (from..<l.end).filter { !gone.contains($0) }.count)) }
+    return out
+}
+
+/// Extra room, in characters, to leave after certain offsets so that the columns of every table line up.
+func tablePads(_ text: String, _ lines: [MdLine]) -> [Int: Int] {
+    var out: [Int: Int] = [:]
+    var i = 0
+    while i < lines.count {
+        if lines[i].kind != .table { i += 1; continue }
+        var rows: [[(Int, Int)]] = []
+        repeat {
+            if lines[i].label != "sep" { rows.append(cells(text, lines[i])) }
+            i += 1
+        } while i < lines.count && lines[i].kind == .table && lines[i].label != "head"
+        for c in 0..<(rows.map { $0.count }.max() ?? 0) {
+            let w = rows.map { $0.count > c ? $0[c].1 : 0 }.max() ?? 0
+            for r in rows where r.count > c && r[c].1 < w && r[c].0 >= 0 && text.u(r[c].0) != 10 { out[r[c].0, default: 0] += w - r[c].1 }
+        }
+    }
+    return out
 }
 
 /// The selected text on each line, trimmed of spaces and skipping hidden markers and code.
@@ -296,12 +475,12 @@ func activeInline(_ e: Ed) -> Set<Inline> {
     for st in Inline.allCases {
         if e.caret {
             let l = lineAt(lines, e.a)
-            if spansOn(e.text, l, st).contains(where: { e.a > $0.location && e.a < $0.location + $0.length }) { out.insert(st) }
+            if inlineSpans(e.text, l).contains(where: { $0.style == st && e.a > $0.start && e.a < $0.end }) { out.insert(st) }
         } else {
             let segs = segments(e, lines)
             if !segs.isEmpty && segs.allSatisfy({ r in
-                spansOn(e.text, lineAt(lines, r.location), st).contains { sp in
-                    r.location >= sp.location + st.open.n && r.location + r.length <= sp.location + sp.length - st.close.n
+                inlineSpans(e.text, lineAt(lines, r.location)).contains { sp in
+                    sp.style == st && r.location >= sp.textStart && r.location + r.length <= sp.textEnd
                 }
             }) { out.insert(st) }
         }
@@ -317,9 +496,12 @@ func toggleInline(_ e: Ed, _ st: Inline) -> Ed {
     if e.caret {
         let l = lineAt(lines, e.a)
         if l.inCode || l.kind == .rule { return e }
-        if let sp = spansOn(t, l, st).first(where: { e.a >= $0.location && e.a <= $0.location + $0.length }) {
-            let z = sp.location + sp.length
-            return apply(e, [Change(start: sp.location, end: sp.location + st.open.n, text: ""), Change(start: z - st.close.n, end: z, text: "")])
+        if let sp = inlineSpans(t, l).first(where: { $0.style == st && e.a >= $0.start && e.a <= $0.end }) {
+            // Taking one style off ***both*** leaves the other's stars.
+            let both = t.starts("***", at: sp.start) && sp.textStart - sp.start == 3
+            let n = both ? st.open.n : sp.textStart - sp.start
+            let c = both ? st.close.n : sp.end - sp.textEnd
+            return apply(e, [Change(start: sp.start, end: sp.start + n, text: ""), Change(start: sp.end - c, end: sp.end, text: "")])
         }
         var s = e.a, z = e.a
         while s > l.markerEnd && isWordChar(t.u(s - 1)) { s -= 1 }
@@ -333,7 +515,7 @@ func toggleInline(_ e: Ed, _ st: Inline) -> Ed {
     func outside(_ r: NSRange) -> Bool {
         let z = r.location + r.length
         guard t.starts(st.open, at: r.location - st.open.n), t.starts(st.close, at: z) else { return false }
-        if st == .italic && ((r.location >= 2 && t.u(r.location - 2) == 42) || (z + 1 < t.n && t.u(z + 1) == 42)) { return false }
+        if st == .italic && r.location >= 2 && t.u(r.location - 2) == 42 && !(r.location >= 3 && t.u(r.location - 3) == 42) { return false }
         return true
     }
     func inside(_ r: NSRange) -> Bool {
@@ -504,4 +686,79 @@ private func enter(_ old: Ed, _ p: Int) -> Ed? {
         return Ed(t.sub(0, p) + "\n" + ws + t.sub(p, t.n), p + 1 + ws.n)
     }
     return nil
+}
+
+/// Plain-text preview of a note for cards and search results: no markers, escapes, link targets or "https://www.".
+func plainPreview(_ md: String) -> String {
+    var out: [String] = []
+    for l in parseMd(md) {
+        if l.kind == .fence || l.kind == .rule || (l.kind == .table && l.label == "sep") { continue }
+        if l.kind == .code { out.append(md.sub(l.start, l.end)); continue }
+        var lead = ""
+        if l.kind == .check { lead = l.indent + (l.checked ? "\u{2611} " : "\u{2610} ") }
+        if l.kind == .bullet { lead = l.indent + "\u{2022} " }
+        if l.kind == .number { lead = l.indent + l.label + ". " }
+        var gone = IndexSet()
+        for s in inlineSpans(md, l) {
+            if s.textStart > s.start { gone.insert(integersIn: s.start..<s.textStart) }
+            if s.end > s.textEnd { gone.insert(integersIn: s.textEnd..<s.end) }
+        }
+        let m = NSMutableString(string: md.sub(l.markerEnd, l.end))
+        for r in gone.rangeView.reversed() { m.deleteCharacters(in: NSRange(location: r.lowerBound - l.markerEnd, length: r.count)) }
+        var line = m as String
+        if l.kind == .table { line = line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: "   ") }
+        out.append(lead + line)
+    }
+    return out.joined(separator: "\n")
+}
+
+// MARK: - link previews
+
+/// What a web page says about itself.
+struct PageInfo: Equatable, Codable { var title: String; var site: String; var image: String }
+
+private let entityRe = rx("&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);")
+private func unescapeHtml(_ s: String) -> String {
+    let m = NSMutableString(string: s)
+    for r in entityRe.all(s).reversed() {
+        let e = group(s, r, 1)
+        var to: String? = nil
+        if e.hasPrefix("#") {
+            let n = e.lowercased().hasPrefix("#x") ? UInt32(e.dropFirst(2), radix: 16) : UInt32(e.dropFirst())
+            if let n = n, n > 0, let u = Unicode.Scalar(n) { to = String(Character(u)) }
+        } else {
+            to = ["amp": "&", "quot": "\"", "apos": "'", "lt": "<", "gt": ">", "nbsp": " "][e.lowercased()]
+        }
+        if let to = to { m.replaceCharacters(in: r.range, with: to) }
+    }
+    return m as String
+}
+
+private let metaRe = rx("(?i)<meta\\s[^>]*>")
+private let attrRe = rx("(?i)([a-z:-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')")
+private let titleRe = rx("(?i)<title[^>]*>([^<]*)</title>")
+private let wallRe = rx("(?i)^(log ?in|sign ?in|log into|just a moment|attention required|access denied|forbidden|error|page not found|404|redirecting|before you continue)\\b")
+
+/// Reads a page's title, site name and picture. A sign-in or error page gives none, so it never stands in for the link.
+func parsePage(_ html: String, _ url: String) -> PageInfo {
+    var meta: [String: String] = [:]
+    for m in metaRe.all(html) {
+        let tag = group(html, m, 0)
+        var at: [String: String] = [:]
+        for a in attrRe.all(tag) { at[group(tag, a, 1).lowercased()] = group(tag, a, 2) + group(tag, a, 3) }
+        guard let k = (at["property"] ?? at["name"])?.lowercased(), let c = at["content"] else { continue }
+        let v = unescapeHtml(c).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !v.isEmpty && meta[k] == nil { meta[k] = v }
+    }
+    let plain = titleRe.first(html).map { unescapeHtml(group(html, $0, 1)) } ?? ""
+    let title = (meta["og:title"] ?? meta["twitter:title"] ?? plain)
+        .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+    let site = meta["og:site_name"] ?? ""
+    let noScheme = url.components(separatedBy: "://").dropFirst().joined(separator: "://")
+    let path = noScheme.components(separatedBy: "/").dropFirst().joined(separator: "/").lowercased()
+    let wall = wallRe.first(title) != nil || path.hasPrefix("login") || path.hasPrefix("checkpoint")
+    // A page deep in a site that is only called "Facebook" says nothing about itself.
+    let first = hostOf(url).components(separatedBy: ".")[0]
+    let same = !path.isEmpty && (title.lowercased() == site.lowercased() || title.lowercased() == first)
+    return PageInfo(title: wall || same ? "" : String(title.prefix(200)), site: site, image: wall ? "" : meta["og:image"] ?? meta["twitter:image"] ?? "")
 }

@@ -115,6 +115,18 @@ final class RichLayoutManager: NSLayoutManager {
         let pad = tc.lineFragmentPadding
         let ok = lines.last?.end == storage.length
 
+        // Table cards.
+        if ok {
+            var top: CGFloat = 0
+            for (i, l) in lines.enumerated() where l.kind == .table {
+                if l.label == "head" { top = fragment(l.start).minY }
+                if i + 1 == lines.count || lines[i + 1].kind != .table || lines[i + 1].label == "head" {
+                    editorInk.withAlphaComponent(0.065).setFill()
+                    NSBezierPath(roundedRect: NSRect(x: origin.x, y: origin.y + top + 2, width: width, height: fragment(l.end).maxY - top - 4), xRadius: 9, yRadius: 9).fill()
+                }
+            }
+        }
+
         // Code cards.
         if ok {
             var top: CGFloat = -1
@@ -236,6 +248,14 @@ final class NoteTextView: NSTextView {
         return pt.x >= left && pt.x <= right ? l.start : nil
     }
 
+    private func link(at p: NSPoint) -> Span? {
+        guard let lm = layoutManager, let tc = textContainer, !string.isEmpty else { return nil }
+        let pt = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
+        let g = lm.glyphIndex(for: pt, in: tc)
+        guard lm.lineFragmentUsedRect(forGlyphAt: g, effectiveRange: nil).contains(pt) else { return nil }
+        return linkAt(string, parseMd(string), lm.characterIndexForGlyph(at: g))
+    }
+
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         if let start = checkbox(at: p) {
@@ -243,12 +263,22 @@ final class NoteTextView: NSTextView {
             MarkdownEditor.replace(self, with: toggleCheck(Ed(string, r.location, r.location + r.length), start))
             return
         }
+        // A click opens a link, unless the caret is already in it to edit it. Dragging still selects text.
+        if event.clickCount == 1, event.modifierFlags.intersection([.shift, .control]).isEmpty, let sp = link(at: p), let u = sp.url.flatMap({ URL(string: $0) }) {
+            let r = selectedRange()
+            if !(writing && r.location <= sp.end && r.location + r.length >= sp.start),
+               let next = window?.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+                if next.type == .leftMouseUp { NSWorkspace.shared.open(u); return }
+                window?.postEvent(next, atStart: true)
+            }
+        }
         writing = true
         super.mouseDown(with: event)
     }
 
     override func mouseMoved(with event: NSEvent) {
-        if checkbox(at: convert(event.locationInWindow, from: nil)) != nil { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
+        let p = convert(event.locationInWindow, from: nil)
+        if checkbox(at: p) != nil || link(at: p) != nil { NSCursor.pointingHand.set() } else { super.mouseMoved(with: event) }
     }
 }
 
@@ -447,6 +477,18 @@ struct MarkdownEditor: NSViewRepresentable {
                     if l.opens { hide(range(l.start, min(l.start + lead + 3, l.end))) } else { hide(lr) }
                 }
                 continue
+            case .table:
+                let sep = l.label == "sep"
+                storage.addAttributes([.paragraphStyle: para((m.size * (sep && !onLine ? 0.7 : 1.6)).rounded(), indent: m.codeInset), .noRule: true], range: pr)
+                storage.addAttribute(.font, value: l.label == "head" ? NSFontManager.shared.convert(mono, toHaveTrait: .boldFontMask) : mono, range: lr)
+                if sep {
+                    if onLine { storage.addAttribute(.foregroundColor, value: dim, range: lr) }
+                    else { storage.addAttributes([.foregroundColor: NSColor.clear, .hrule: true], range: lr) }
+                    continue
+                }
+                for k in l.start..<l.end where ns.character(at: k) == 124 {
+                    storage.addAttribute(.foregroundColor, value: ink.withAlphaComponent(0.25), range: NSRange(location: k, length: 1))
+                }
             case .rule:
                 if onLine { storage.addAttribute(.foregroundColor, value: dim, range: lr) }
                 else { storage.addAttributes([.foregroundColor: NSColor.clear, .hrule: true], range: lr) }
@@ -456,57 +498,38 @@ struct MarkdownEditor: NSViewRepresentable {
             }
             inline(storage, text, l, dim: dim, base: base, mono: mono, near: near, hide: hide)
         }
+        // Padding a cell by whole fixed-width letters lines a table's columns up.
+        let letter = ("0" as NSString).size(withAttributes: [.font: mono]).width
+        for (at, n) in tablePads(text, lines) { storage.addAttribute(.kern, value: CGFloat(n) * letter, range: NSRange(location: at, length: 1)) }
         storage.endEditing()
         tv.needsDisplay = true
     }
 
     private static func inline(_ storage: NSTextStorage, _ text: String, _ l: MdLine, dim: NSColor, base: NSFont, mono: NSFont,
                                near: (Int, Int) -> Bool, hide: (NSRange) -> Void) {
-        guard l.markerEnd < l.end else { return }
-        let body = text.sub(l.markerEnd, l.end)
-        let o = l.markerEnd
-        for st in Inline.allCases {
-            for mt in st.re.all(scanText(body, for: st)) {
-                let r = NSRange(location: o + mt.range.location, length: mt.range.length)
-                switch st {
-                case .bold:
-                    let f = (storage.attribute(.font, at: r.location, effectiveRange: nil) as? NSFont) ?? base
-                    storage.addAttribute(.font, value: NSFontManager.shared.convert(f, toHaveTrait: .boldFontMask), range: r)
-                case .italic:
-                    let f = (storage.attribute(.font, at: r.location, effectiveRange: nil) as? NSFont) ?? base
-                    storage.addAttribute(.font, value: NSFontManager.shared.convert(f, toHaveTrait: .italicFontMask), range: r)
-                case .underline: storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: r)
-                case .strike: storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: r)
-                case .highlight: storage.addAttribute(.backgroundColor, value: NSColor(srgbRed: 1, green: 0.78, blue: 0.24, alpha: 0.42), range: r)
-                case .code: storage.addAttributes([.font: mono, .backgroundColor: editorInk.withAlphaComponent(0.09)], range: r)
-                }
-                let a = r.location, z = r.location + r.length
-                let open = NSRange(location: a, length: st.open.n), close = NSRange(location: z - st.close.n, length: st.close.n)
-                if near(a, z) {
-                    storage.addAttribute(.foregroundColor, value: dim, range: open)
-                    storage.addAttribute(.foregroundColor, value: dim, range: close)
-                } else {
-                    hide(open); hide(close)
-                }
+        for sp in inlineSpans(text, l) {
+            let r = NSRange(location: sp.textStart, length: sp.textEnd - sp.textStart)
+            guard r.length > 0 else { continue }
+            let font = (storage.attribute(.font, at: r.location, effectiveRange: nil) as? NSFont) ?? base
+            switch sp.style {
+            case .some(.bold): storage.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask), range: r)
+            case .some(.italic): storage.addAttribute(.font, value: NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask), range: r)
+            case .some(.underline): storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: r)
+            case .some(.strike): storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: r)
+            case .some(.highlight): storage.addAttribute(.backgroundColor, value: NSColor(srgbRed: 1, green: 0.78, blue: 0.24, alpha: 0.42), range: r)
+            case .some(.code): storage.addAttributes([.font: mono, .backgroundColor: editorInk.withAlphaComponent(0.09)], range: r)
+            case .none:
+                if sp.url != nil { storage.addAttributes([.foregroundColor: accent, .underlineStyle: NSUnderlineStyle.single.rawValue], range: r) }
             }
         }
-        for mt in linkRe.all(scanText(body)) {
-            let a = o + mt.range.location, z = a + mt.range.length
-            let t = mt.range(at: 1)
-            let textEnd = o + t.location + t.length
-            storage.addAttributes([.foregroundColor: accent, .underlineStyle: NSUnderlineStyle.single.rawValue], range: NSRange(location: a + 1, length: textEnd - a - 1))
-            if !near(a, z) {
-                hide(NSRange(location: a, length: 1))
-                hide(NSRange(location: textEnd, length: z - textEnd))
+        // Marks last, so no style brings a hidden one back.
+        for sp in inlineSpans(text, l) {
+            let open = NSRange(location: sp.start, length: sp.textStart - sp.start), close = NSRange(location: sp.textEnd, length: sp.end - sp.textEnd)
+            if !near(sp.start, sp.end) { hide(open); hide(close) }
+            else if sp.style != nil {
+                storage.addAttribute(.foregroundColor, value: dim, range: open)
+                storage.addAttribute(.foregroundColor, value: dim, range: close)
             }
-        }
-        // A backslash escape shows only its character.
-        let ns = body as NSString
-        var k = ns.range(of: "\\").location
-        while k != NSNotFound && k < ns.length - 1 {
-            if !near(o + k, o + k + 2) { hide(NSRange(location: o + k, length: 1)) }
-            let next = k + 2
-            k = next < ns.length ? ns.range(of: "\\", range: NSRange(location: next, length: ns.length - next)).location : NSNotFound
         }
     }
 }

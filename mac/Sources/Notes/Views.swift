@@ -1362,6 +1362,7 @@ struct EditorView: View {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focusTitleField() }
                     }
                 AttachmentRow(store: store, noteId: id).padding(.horizontal, 44).padding(.top, 6)
+                LinkCards(text: bodyText, lookUp: !(n?.locked ?? false)).padding(.horizontal, 44).padding(.top, 8)
                 MarkdownEditor(text: $bodyText, actions: actions)
                     .padding(.horizontal, 40).padding(.top, 8).padding(.bottom, 18)
             }
