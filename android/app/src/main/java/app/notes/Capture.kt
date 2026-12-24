@@ -234,16 +234,11 @@ class ShareActivity : ComponentActivity() {
 /** What a shared link or text becomes: the typed title (or the best stand-in for it) and a tidy body. */
 internal fun composeShare(shared: String, subject: String, typed: String): Pair<String, String> {
     val name = typed.replace(Regex("\\s+"), " ").trim()
-    val found = Regex("https?://\\S+").find(shared)?.value?.trimEnd('.', ',', ';', '!', '"', '\'')
-        ?: return name.ifBlank { subject.trim() } to shared.trim()
-    val short = found.replace(Regex("^https?://(www\\.)?"), "").trimEnd('/')
-    val host = short.substringBefore('/').substringBefore('?')
+    val (found, url) = firstUrl(shared) ?: return name.ifBlank { subject.trim() } to shared.trim()
     val words = shared.replaceFirst(found, "").trim()
-    val title = name.ifBlank { subject.trim() }.ifBlank { words.lineSequence().first().take(90) }.ifBlank { "Link from $host" }
-    // The address is written short; the full one is what opens. Brackets would end the link early.
-    val label = (if (short.length > 60) short.take(59) + "\u2026" else short).replace('[', '(').replace(']', ')')
-    val link = "[$label](" + found.replace("(", "%28").replace(")", "%29") + ")"
-    return title to listOf(words, link).filter { it.isNotBlank() && it != title }.joinToString("\n\n")
+    val title = name.ifBlank { subject.trim() }.ifBlank { words.lineSequence().first().take(90) }.ifBlank { "Link from ${hostOf(url)}" }
+    // The bare address on its own line: both apps show it short, make it tappable and give it a card.
+    return title to listOf(words, url).filter { it.isNotBlank() && it != title }.joinToString("\n\n")
 }
 
 @Composable
@@ -251,9 +246,9 @@ internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShow
     val pal = LocalPal.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val url = Regex("https?://\\S+").find(shared)?.value
+    val url = remember(shared) { firstUrl(shared)?.second }
+    val info = rememberLinkInfo(url)
     val headline = subject.ifBlank { shared.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }?.take(90) ?: (url ?: "Shared item") }
-    val source = url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: ""
     var name by remember { mutableStateOf("") }
     var addTo by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<String?>(null) }
@@ -265,7 +260,7 @@ internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShow
 
     fun save() {
         scope.launch {
-            val (title, body) = composeShare(shared, subject, name)
+            val (title, body) = composeShare(shared, subject.ifBlank { info?.title ?: "" }, name)
             val id: String
             if (addTo && target != null) {
                 val n = Store.get(target!!) ?: return@launch
@@ -306,8 +301,8 @@ internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShow
                     ) { Text("Save", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp) }
                 }
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) {
-                    Text(headline, color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    if (source.isNotEmpty()) Text(source, color = pal.muted, fontSize = 14.sp)
+                    if (url != null) LinkCard(url, info ?: LinkInfo(subject, "", null), pal.text)
+                    else Text(headline, color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     BasicTextField(
                         value = name, onValueChange = { name = it }, maxLines = 3,
                         textStyle = TextStyle(color = pal.text, fontSize = 16.sp), cursorBrush = SolidColor(NotesBlue),

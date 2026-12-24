@@ -115,6 +115,7 @@ fun MarkdownBody(
     val linesNow by rememberUpdatedState(lines)
     val metricsNow by rememberUpdatedState(m)
     var focused by remember { mutableStateOf(false) }
+    val focusedNow by rememberUpdatedState(focused)
     val look = remember(value.text, value.selection, ink, m, focused) { RichText(ink, m, value.selection, lines, focused) }
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -132,7 +133,23 @@ fun MarkdownBody(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     val l = layout ?: return@awaitEachGesture
-                    val hit = checkboxAt(l, current.text, linesNow, metricsNow, down.position, density) ?: return@awaitEachGesture
+                    val hit = checkboxAt(l, current.text, linesNow, metricsNow, down.position, density)
+                    if (hit == null) {
+                        // A quick tap opens a link, unless the cursor is already in it to edit it. Holding still selects text.
+                        val link = linkAtPoint(l, current.text, linesNow, down.position) ?: return@awaitEachGesture
+                        if (focusedNow && current.selection.min <= link.end && current.selection.max >= link.start) return@awaitEachGesture
+                        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var end: androidx.compose.ui.input.pointer.PointerInputChange? = null
+                            while (end == null) {
+                                val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                                if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) break
+                                if (!c.pressed) end = c
+                            }
+                            end
+                        }
+                        if (up != null) { up.consume(); openLink(ctx, link.url!!) }
+                        return@awaitEachGesture
+                    }
                     down.consume()
                     var tapped = false
                     while (true) {

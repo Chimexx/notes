@@ -113,10 +113,10 @@ class EditorShots {
 
     /** A note that was just opened: the cursor sits at the start, on the link, and no marks may show. */
     @Test fun openedLink() {
-        val body = composeShare("https://www.example.com/share/r/abc123/", "", "Motion ideas").second + "\n\n[https://www.example.com/old/](https://www.example.com/old/)\n\n**Bold** at once"
+        val body = composeShare("https://www.example.com/share/r/abc123/", "", "Motion ideas").second + "\n\nSee www.example.org/a_b_c, or [https://www.example.com/old/](https://www.example.com/old/)\n\n**Bold**, ***both***, __bold__ and _italic_ at once\n#### Small heading\n> > Nested quote\n![A photo](https://example.com/p.jpg) beside text\n\n| Item | Qty | Price |\n|---|:-:|--:|\n| Rice | 2 | 9,500 |\n| **Palm oil** | 1 | 4,200 |\n\nAfter the table"
         paparazzi.snapshot {
             Box(Modifier.fillMaxSize().background(editorPaper(1, true)).padding(20.dp)) {
-                MarkdownBody(TextFieldValue(body), { _, _ -> }, Modifier.fillMaxWidth(), "Start writing", ink = DarkInk)
+                Column { LinkCards(body, DarkInk, lookUp = false); MarkdownBody(TextFieldValue(body), { _, _ -> }, Modifier.fillMaxWidth(), "Start writing", ink = DarkInk) }
             }
         }
     }

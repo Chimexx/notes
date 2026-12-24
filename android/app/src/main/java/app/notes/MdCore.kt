@@ -11,7 +11,7 @@ data class Ed(val text: String, val a: Int, val b: Int = a) {
     val caret get() = a == b
 }
 
-enum class Block { Para, H1, H2, H3, Check, Bullet, Number, Quote, Rule, Fence, Code }
+enum class Block { Para, H1, H2, H3, Check, Bullet, Number, Quote, Rule, Fence, Code, Table }
 
 /** One line of the note. [end] excludes the line break. [markerEnd] is where the line's own text starts. */
 class MdLine(
@@ -21,7 +21,7 @@ class MdLine(
     val indent: String = "",
     val markerEnd: Int = start,
     val checked: Boolean = false,
-    /** The number written in a numbered line, or the language after an opening fence. */
+    /** The number in a numbered line, the language after an opening fence, or "head", "sep" or "row" in a table. */
     val label: String = "",
     /** For fence lines: true when this fence opens a block. */
     val opens: Boolean = false,
@@ -36,10 +36,26 @@ class MdLine(
 private val reCheck = Regex("""^([ \t]*)[-*+] \[([ xX])\](?: |$)""")
 private val reBullet = Regex("""^([ \t]*)[-*+] """)
 private val reNumber = Regex("""^([ \t]*)(\d{1,9})[.)] """)
-private val reHead = Regex("""^(#{1,3}) """)
-private val reQuote = Regex("""^> ?""")
+private val reHead = Regex("""^(#{1,6}) """)
+private val reQuote = Regex("""^(?:> ?)+""")
 private val reFence = Regex("""^[ \t]*(```|~~~)(.*)$""")
 private val reRule = Regex("""^[ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$""")
+
+private val reTableSep = Regex("""^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$""")
+
+/** A table is a line with pipes, a line of dashes and pipes under it, and every line with pipes that follows. */
+private fun markTables(text: String, lines: MutableList<MdLine>) {
+    fun piped(l: MdLine) = l.kind == Block.Para && text.substring(l.start, l.end).contains('|')
+    fun set(i: Int, label: String) { lines[i] = MdLine(lines[i].start, lines[i].end, Block.Table, label = label) }
+    var i = 1
+    while (i < lines.size) {
+        if (piped(lines[i]) && piped(lines[i - 1]) && reTableSep.matches(text.substring(lines[i].start, lines[i].end))) {
+            set(i - 1, "head"); set(i, "sep")
+            i++
+            while (i < lines.size && piped(lines[i])) { set(i, "row"); i++ }
+        } else i++
+    }
+}
 
 fun parseMd(text: String): List<MdLine> {
     val out = ArrayList<MdLine>()
@@ -62,6 +78,7 @@ fun parseMd(text: String): List<MdLine> {
         )
         pos = e + 1
     }
+    if (text.contains('|')) markTables(text, out)
     return out
 }
 
@@ -205,21 +222,169 @@ enum class Inline(val open: String, val close: String, val re: Regex) {
     Code("`", "`", Regex("""`([^`\n]+)`""")),
 }
 
-val linkRe = Regex("""(?<!!)\[([^\]\n]+)]\(([^)\s]+)\)""")
+private const val DEST = """\((<[^>\n]+>|(?:[^()\s]|\([^()\s]*\))+)(?:[ \t]+"[^"\n]*")?\)"""
+private val linkRe = Regex("""(!?)\[([^\]\n]*)]""" + DEST)
+private val autoRe = Regex("""(?i)<((?:https?://|mailto:)[^>\s]+)>""")
+private val bareRe = Regex("""(?i)(?<![\w/@.])(?:https?://|www\.)(?:[^\s<>()\[\]"`]|\([^\s<>()]*\))+""")
+private val schemeRe = Regex("""(?i)^https?://(?:www\.)?(?=\S)""")
+private val webRe = Regex("""(?i)^https?://.+""")
 private val escRe = Regex("""\\([\\`*_{}\[\]()#+\-.!|<>~=])""")
+private val bothRe = Regex("""(?<![*\\])\*\*\*(?=[^\s*])(.+?)(?<=[^\s*])\*\*\*(?!\*)""")
+/** Other ways of writing bold and italic, found in imported notes. They are shown, but never typed by the app. */
+private val altBoldRe = Regex("""(?<![\w_])__(?=[^\s_])(.+?)(?<=[^\s_])__(?![\w_])""")
+private val altItalicRe = Regex("""(?<![\w_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w_])""")
 
-/** A line's text with escaped characters and inline code blanked out, so other styles do not match inside them. */
-fun scanText(line: String, forStyle: Inline? = null): String {
-    var s = escRe.replace(line) { "  " }
-    if (forStyle != Inline.Code) s = Inline.Code.re.replace(s) { " ".repeat(it.value.length) }
-    return s
+/** Stands in for text that styles must not look inside. Neither a space nor a letter, so marks around it still match. */
+private const val FILL = "\uFFFC"
+
+/**
+ * Something on a line that is drawn without its marks: a style, a link or an escaped character.
+ * [start, textStart) and [textEnd, end) are the marks; what is between them stays on screen.
+ */
+class Span(val start: Int, val textStart: Int, val textEnd: Int, val end: Int, val style: Inline? = null, val url: String? = null, val image: Boolean = false)
+
+private fun hideEscapesAndCode(line: String): String =
+    Inline.Code.re.replace(escRe.replace(line) { FILL + FILL }) { FILL.repeat(it.value.length) }
+
+private fun schemeLen(s: String) = schemeRe.find(s)?.value?.length ?: 0
+
+/** The links in [line]: [text](url), ![alt](url), <url> and plain web addresses. [s] is the line with code blanked. */
+private fun linksIn(line: String, s: String): List<Span> {
+    val out = ArrayList<Span>()
+    fun free(a: Int, z: Int) = out.none { a < it.end && z > it.start }
+    for (m in linkRe.findAll(s)) {
+        val label = m.groups[2]!!.range
+        if (label.isEmpty()) continue
+        val d = m.groups[3]!!.range
+        val url = escRe.replace(line.substring(d.first, d.last + 1).removeSurrounding("<", ">")) { it.groupValues[1] }
+        val shown = line.substring(label.first, label.last + 1)
+        out.add(Span(m.range.first, label.first + schemeLen(shown), label.last + 1, m.range.last + 1, url = url, image = m.groupValues[1] == "!"))
+    }
+    for (m in autoRe.findAll(s)) {
+        val a = m.range.first
+        val z = m.range.last + 1
+        if (free(a, z)) { val u = line.substring(a + 1, z - 1); out.add(Span(a, a + 1 + schemeLen(u), z - 1, z, url = u)) }
+    }
+    for (m in bareRe.findAll(s)) {
+        val a = m.range.first
+        var u = m.value.trimEnd('.', ',', ';', ':', '!', '?', '\'', '*', '~', '|')
+        if (a >= 2 && s.startsWith("==", a - 2)) u = u.removeSuffix("==")
+        if (a >= 1 && s[a - 1] == '_') u = u.trimEnd('_')
+        val z = a + u.length
+        if (u.replace(Regex("(?i)^(https?://)?(www\\.)?"), "").isEmpty() || u.contains(FILL) || !free(a, z)) continue
+        out.add(Span(a, a + schemeLen(u), z, z, url = if (u.startsWith("www.", true)) "https://$u" else u))
+    }
+    return out.sortedBy { it.start }
 }
 
-/** Spans of [style] on the line, as offsets in the whole text. */
-fun spansOn(text: String, l: MdLine, style: Inline): List<IntRange> {
-    if (l.inCode || l.kind == Block.Rule) return emptyList()
+/** A line's text with escapes, inline code and web addresses blanked out, so styles do not match inside them. */
+fun scanText(line: String, forStyle: Inline? = null): String {
+    if (forStyle == Inline.Code) return escRe.replace(line) { FILL + FILL }
+    val s = hideEscapesAndCode(line)
+    val links = linksIn(line, s)
+    if (links.isEmpty()) return s
+    val c = s.toCharArray()
+    for (l in links) {
+        val from = if (l.textEnd == l.end) l.start else l.textEnd
+        for (i in from until l.end) c[i] = FILL[0]
+    }
+    return String(c)
+}
+
+/** Everything on the line that is drawn without its marks, as offsets in the whole text. */
+fun inlineSpans(text: String, l: MdLine): List<Span> {
+    if (l.inCode || l.kind == Block.Rule || l.markerEnd >= l.end || (l.kind == Block.Table && l.label == "sep")) return emptyList()
     val body = text.substring(l.markerEnd, l.end)
-    return style.re.findAll(scanText(body, style)).map { (l.markerEnd + it.range.first)..(l.markerEnd + it.range.last) }.toList()
+    val o = l.markerEnd
+    val out = ArrayList<Span>()
+    var s = scanText(body)
+    fun add(r: IntRange, mark: Int, close: Int, st: Inline) {
+        out.add(Span(o + r.first, o + r.first + mark, o + r.last + 1 - close, o + r.last + 1, st))
+    }
+    // ***Bold and italic*** first, so that bold does not take two of its three stars.
+    s = bothRe.replace(s) { m ->
+        add(m.range, 3, 3, Inline.Bold); add(m.range, 3, 3, Inline.Italic)
+        FILL.repeat(3) + m.groupValues[1] + FILL.repeat(3)
+    }
+    for (st in Inline.values()) {
+        val on = if (st == Inline.Code) scanText(body, st) else s
+        for (m in st.re.findAll(on)) add(m.range, st.open.length, st.close.length, st)
+    }
+    for (m in altBoldRe.findAll(s)) add(m.range, 2, 2, Inline.Bold)
+    for (m in altItalicRe.findAll(s)) add(m.range, 1, 1, Inline.Italic)
+    val links = linksIn(body, hideEscapesAndCode(body))
+    for (k in links) out.add(Span(o + k.start, o + k.textStart, o + k.textEnd, o + k.end, url = k.url, image = k.image))
+    // A backslash escape shows only its character. In code and in web addresses a backslash is just a backslash.
+    val solid = out.filter { it.style == Inline.Code || it.url != null }
+    for (m in escRe.findAll(body)) {
+        val a = o + m.range.first
+        val inside = solid.any { a >= it.start && a < it.end && !(it.url != null && it.textEnd < it.end && a >= it.textStart && a < it.textEnd) }
+        if (!inside) out.add(Span(a, a + 1, a + 2, a + 2))
+    }
+    return out
+}
+
+/** Only these open in another app when tapped. */
+fun canOpen(url: String): Boolean = Regex("(?i)^(https?://|mailto:|tel:).+").matches(url)
+
+/** The link shown at [offset], if there is one that can be opened. */
+fun linkAt(text: String, lines: List<MdLine>, offset: Int): Span? =
+    inlineSpans(text, lineAt(lines, offset)).firstOrNull { it.url != null && canOpen(it.url) && offset >= it.textStart && offset < it.textEnd }
+
+/** Web links that have a line to themselves. These get a preview card above the note, three at most. */
+fun cardLinks(text: String): List<String> {
+    val out = LinkedHashSet<String>()
+    for (l in parseMd(text)) {
+        if (l.kind == Block.Table) continue
+        val sp = inlineSpans(text, l).firstOrNull { it.url != null } ?: continue
+        val alone = (text.substring(l.markerEnd, sp.start) + text.substring(sp.end, l.end)).isBlank()
+        if (alone && webRe.matches(sp.url!!)) out.add(sp.url)
+        if (out.size == 3) break
+    }
+    return out.toList()
+}
+
+/** The first web address in [text], as written there and as it opens. */
+fun firstUrl(text: String): Pair<String, String>? {
+    for (l in parseMd(text)) inlineSpans(text, l).firstOrNull { it.url != null && webRe.matches(it.url) }
+        ?.let { return text.substring(it.start, it.end) to it.url!! }
+    return null
+}
+
+/** "https://www.example.com/a/b" -> "example.com". */
+fun hostOf(url: String): String =
+    url.replace(Regex("(?i)^[a-z]+://"), "").substringBefore('/').substringBefore('?').substringBefore('#').substringAfter('@').lowercase().removePrefix("www.")
+
+/** The cells of a table line, as (offset of the cell's last character, how wide it looks without its marks). */
+private fun cells(text: String, l: MdLine): List<Pair<Int, Int>> {
+    val gone = HashSet<Int>()
+    for (s in inlineSpans(text, l)) { gone.addAll(s.start until s.textStart); gone.addAll(s.textEnd until s.end) }
+    val scan = hideEscapesAndCode(text.substring(l.start, l.end))
+    val out = ArrayList<Pair<Int, Int>>()
+    var from = l.start
+    for (i in scan.indices) if (scan[i] == '|') {
+        val at = l.start + i
+        out.add((at - 1) to (from until at).count { it !in gone })
+        from = at + 1
+    }
+    if (from < l.end) out.add((l.end - 1) to (from until l.end).count { it !in gone })
+    return out
+}
+
+/** Extra room, in characters, to leave after certain offsets so that the columns of every table line up. */
+fun tablePads(text: String, lines: List<MdLine>): Map<Int, Int> {
+    val out = HashMap<Int, Int>()
+    var i = 0
+    while (i < lines.size) {
+        if (lines[i].kind != Block.Table) { i++; continue }
+        val rows = ArrayList<List<Pair<Int, Int>>>()
+        do { if (lines[i].label != "sep") rows.add(cells(text, lines[i])); i++ } while (i < lines.size && lines[i].kind == Block.Table && lines[i].label != "head")
+        for (c in 0 until (rows.maxOfOrNull { it.size } ?: 0)) {
+            val w = rows.maxOf { it.getOrNull(c)?.second ?: 0 }
+            for (r in rows) r.getOrNull(c)?.let { (at, len) -> if (len < w && at >= 0 && text[at] != '\n') out[at] = (out[at] ?: 0) + w - len }
+        }
+    }
+    return out
 }
 
 /** Which inline styles cover the caret, or every non-blank part of the selection. */
@@ -229,10 +394,10 @@ fun activeInline(e: Ed): Set<Inline> {
     for (st in Inline.values()) {
         if (e.caret) {
             val l = lineAt(lines, e.a)
-            if (spansOn(e.text, l, st).any { e.a > it.first && e.a <= it.last }) out.add(st)
+            if (inlineSpans(e.text, l).any { it.style == st && e.a > it.start && e.a < it.end }) out.add(st)
         } else {
             val segs = segments(e, lines)
-            if (segs.isNotEmpty() && segs.all { (l, r) -> spansOn(e.text, lineAt(lines, r.first), st).any { r.first >= it.first + st.open.length && r.last <= it.last - st.close.length } }) out.add(st)
+            if (segs.isNotEmpty() && segs.all { (l, r) -> inlineSpans(e.text, lineAt(lines, r.first)).any { it.style == st && r.first >= it.textStart && r.last < it.textEnd } }) out.add(st)
         }
     }
     return out
@@ -260,8 +425,12 @@ fun toggleInline(e: Ed, st: Inline): Ed {
     if (e.caret) {
         val l = lineAt(lines, e.a)
         if (l.inCode || l.kind == Block.Rule) return e
-        spansOn(t, l, st).firstOrNull { e.a >= it.first && e.a <= it.last + 1 }?.let { sp ->
-            return apply(e, listOf(Change(sp.first, sp.first + st.open.length, ""), Change(sp.last + 1 - st.close.length, sp.last + 1, "")))
+        inlineSpans(t, l).firstOrNull { it.style == st && e.a >= it.start && e.a <= it.end }?.let { sp ->
+            // Taking one style off ***both*** leaves the other's stars.
+            val both = t.startsWith("***", sp.start) && sp.textStart - sp.start == 3
+            val n = if (both) st.open.length else sp.textStart - sp.start
+            val z = if (both) st.close.length else sp.end - sp.textEnd
+            return apply(e, listOf(Change(sp.start, sp.start + n, ""), Change(sp.end - z, sp.end, "")))
         }
         var s = e.a
         var z = e.a
@@ -274,7 +443,7 @@ fun toggleInline(e: Ed, st: Inline): Ed {
     val segs = segments(e, lines)
     if (segs.isEmpty()) return e
     fun wrappedOutside(r: IntRange) = r.first >= st.open.length && t.startsWith(st.open, r.first - st.open.length) &&
-        t.startsWith(st.close, r.last + 1) && !(st == Inline.Italic && (t.getOrNull(r.first - 2) == '*' || t.getOrNull(r.last + 2) == '*'))
+        t.startsWith(st.close, r.last + 1) && !(st == Inline.Italic && t.getOrNull(r.first - 2) == '*' && t.getOrNull(r.first - 3) != '*')
     fun wrappedInside(r: IntRange) = r.last - r.first + 1 >= st.open.length + st.close.length + 1 &&
         t.startsWith(st.open, r.first) && t.startsWith(st.close, r.last + 1 - st.close.length)
     val allWrapped = segs.all { (_, r) -> wrappedOutside(r) || wrappedInside(r) }
@@ -466,30 +635,64 @@ private fun enter(old: Ed, p: Int): Ed? {
     }
 }
 
-/** Plain-text preview of Markdown for note cards and search results: no markers, escapes or links. */
+/** Plain-text preview of a note for cards and search results: no markers, escapes, link targets or "https://www.". */
 fun plainPreview(md: String): String {
     val out = ArrayList<String>()
     for (l in parseMd(md)) {
-        val raw = md.substring(l.start, l.end)
-        when (l.kind) {
-            Block.Fence, Block.Rule -> continue
-            Block.Code -> { out.add(raw); continue }
-            else -> {}
-        }
-        val body = md.substring(l.markerEnd, l.end)
+        if (l.kind == Block.Fence || l.kind == Block.Rule || (l.kind == Block.Table && l.label == "sep")) continue
+        if (l.kind == Block.Code) { out.add(md.substring(l.start, l.end)); continue }
         val lead = when (l.kind) {
             Block.Check -> l.indent + if (l.checked) "\u2611 " else "\u2610 "
             Block.Bullet -> l.indent + "\u2022 "
             Block.Number -> l.indent + l.label + ". "
             else -> ""
         }
-        var s = escRe.replace(body) { "\u0001" + it.groupValues[1] }
-        s = s.replace(Regex("!\\[([^\\]]*)]\\([^)]*\\)"), "$1")
-            .replace(linkRe, "$1")
-            .replace("**", "").replace("~~", "").replace("==", "").replace("<u>", "").replace("</u>", "").replace("`", "")
-            .replace(Regex("(?<![*\\w])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![*\\w])"), "$1")
-            .replace("\u0001", "")
-        out.add(lead + s)
+        val keep = BooleanArray(l.end - l.markerEnd) { true }
+        for (s in inlineSpans(md, l)) {
+            for (i in s.start until s.textStart) keep[i - l.markerEnd] = false
+            for (i in s.textEnd until s.end) keep[i - l.markerEnd] = false
+        }
+        var line = keep.indices.filter { keep[it] }.map { md[l.markerEnd + it] }.joinToString("")
+        if (l.kind == Block.Table) line = line.split('|').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("   ")
+        out.add(lead + line)
     }
     return out.joinToString("\n")
+}
+
+// ---------- link previews ----------
+
+/** What a web page says about itself. */
+data class PageInfo(val title: String, val site: String, val image: String)
+
+private val entityRe = Regex("&(#[xX]?[0-9a-fA-F]+|[a-zA-Z]+);")
+private fun unescapeHtml(s: String): String = entityRe.replace(s) { m ->
+    val e = m.groupValues[1]
+    if (e.startsWith("#")) {
+        val n = if (e.startsWith("#x", true)) e.drop(2).toIntOrNull(16) else e.drop(1).toIntOrNull()
+        if (n != null && n in 1..0x10FFFF && n !in 0xD800..0xDFFF) String(Character.toChars(n)) else m.value
+    } else when (e.lowercase()) { "amp" -> "&"; "quot" -> "\""; "apos" -> "'"; "lt" -> "<"; "gt" -> ">"; "nbsp" -> " "; else -> m.value }
+}
+
+private val metaRe = Regex("(?i)<meta\\s[^>]*>")
+private val attrRe = Regex("(?i)([a-z:-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')")
+private val titleRe = Regex("(?i)<title[^>]*>([^<]*)</title>")
+private val wallRe = Regex("(?i)^(log ?in|sign ?in|log into|just a moment|attention required|access denied|forbidden|error|page not found|404|redirecting|before you continue)\\b.*")
+
+/** Reads a page's title, site name and picture. A sign-in or error page gives none, so it never stands in for the link. */
+fun parsePage(html: String, url: String): PageInfo {
+    val meta = HashMap<String, String>()
+    for (m in metaRe.findAll(html)) {
+        val at = attrRe.findAll(m.value).associate { it.groupValues[1].lowercase() to (it.groupValues[2] + it.groupValues[3]) }
+        val k = (at["property"] ?: at["name"])?.lowercase() ?: continue
+        val v = at["content"]?.let { unescapeHtml(it).trim() } ?: continue
+        if (v.isNotEmpty() && k !in meta) meta[k] = v
+    }
+    val title = (meta["og:title"] ?: meta["twitter:title"] ?: unescapeHtml(titleRe.find(html)?.groupValues?.get(1) ?: ""))
+        .replace(Regex("\\s+"), " ").trim()
+    val site = meta["og:site_name"] ?: ""
+    val path = url.substringAfter("://").substringAfter('/', "").lowercase()
+    val wall = wallRe.matches(title) || path.startsWith("login") || path.startsWith("checkpoint")
+    // A page deep in a site that is only called "Facebook" says nothing about itself.
+    val same = path.isNotEmpty() && (title.equals(site, true) || title.equals(hostOf(url).substringBefore('.'), true))
+    return PageInfo(if (wall || same) "" else title.take(200), site, if (wall) "" else meta["og:image"] ?: meta["twitter:image"] ?: "")
 }

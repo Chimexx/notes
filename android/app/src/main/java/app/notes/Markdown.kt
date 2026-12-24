@@ -117,6 +117,7 @@ class RichText(
                     Block.H1, Block.H2, Block.H3 -> ParagraphStyle(lineHeight = m.headingLine(l.kind).sp, lineHeightStyle = centered)
                     // A closing fence is only the card's bottom edge, so it is kept short.
                     Block.Fence -> ParagraphStyle(textIndent = TextIndent(m.codeInset.sp, m.codeInset.sp), lineHeight = (m.size * if (!l.opens && !onLine) 0.8f else 1.6f).sp, lineHeightStyle = centered)
+                    Block.Table -> ParagraphStyle(textIndent = TextIndent(m.codeInset.sp, m.codeInset.sp), lineHeight = (m.size * if (l.label == "sep" && !onLine) 0.7f else 1.6f).sp, lineHeightStyle = centered)
                     Block.Code -> ParagraphStyle(textIndent = TextIndent(m.codeInset.sp, m.codeInset.sp), lineHeight = (m.size * 1.6f).sp, lineHeightStyle = centered)
                     else -> ParagraphStyle(lineHeight = m.lineHeight.sp, lineHeightStyle = centered)
                 }
@@ -137,6 +138,12 @@ class RichText(
                     continue
                 }
                 Block.Rule -> { b.addStyle(if (onLine) SpanStyle(color = dim) else SpanStyle(color = Color.Transparent), l.start, l.end); continue }
+                Block.Table -> {
+                    // Fixed-width letters, so that padding a cell by whole letters lines the columns up.
+                    b.addStyle(SpanStyle(fontFamily = mono, fontSize = m.codeSize.sp, fontWeight = if (l.label == "head") FontWeight.Bold else null), l.start, l.end)
+                    if (l.label == "sep") b.addStyle(if (onLine) SpanStyle(color = dim) else SpanStyle(color = Color.Transparent), l.start, l.end)
+                    else for (k in l.start until l.end) if (s[k] == '|') b.addStyle(SpanStyle(color = ink.copy(alpha = 0.25f)), k, k + 1)
+                }
                 Block.H1, Block.H2, Block.H3 -> {
                     b.addStyle(hidden, l.start, l.markerEnd)
                     b.addStyle(SpanStyle(fontSize = m.headingSize(l.kind).sp, fontWeight = if (l.kind == Block.H3) FontWeight.SemiBold else FontWeight.Bold), l.markerEnd, l.end)
@@ -153,44 +160,28 @@ class RichText(
             }
             inlineStyles(b, s, l, dim, ::near)
         }
+        for ((at, n) in tablePads(s, lines)) b.addStyle(SpanStyle(letterSpacing = (n * m.codeSize * 0.6f).sp), at, at + 1)
         return TransformedText(b.toAnnotatedString(), OffsetMapping.Identity)
     }
 
     private fun inlineStyles(b: AnnotatedString.Builder, s: String, l: MdLine, dim: Color, near: (Int, Int) -> Boolean) {
-        if (l.markerEnd >= l.end) return
-        val body = s.substring(l.markerEnd, l.end)
-        val o = l.markerEnd
-        for (st in Inline.values()) {
-            val look = when (st) {
+        for (sp in inlineSpans(s, l)) {
+            val look = when (sp.style) {
                 Inline.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
                 Inline.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
                 Inline.Underline -> SpanStyle(textDecoration = TextDecoration.Underline)
                 Inline.Strike -> SpanStyle(textDecoration = TextDecoration.LineThrough)
                 Inline.Highlight -> SpanStyle(background = Color(0x66FFC83D))
                 Inline.Code -> SpanStyle(fontFamily = FontFamily.Monospace, fontSize = m.codeSize.sp, background = ink.copy(alpha = 0.07f))
+                null -> if (sp.url != null) SpanStyle(color = NotesBlue, textDecoration = TextDecoration.Underline) else null
             }
-            for (mt in st.re.findAll(scanText(body, st))) {
-                val a = o + mt.range.first
-                val z = o + mt.range.last + 1
-                b.addStyle(look, a, z)
-                val showMarks = near(a, z)
-                val mark = if (showMarks) SpanStyle(color = dim) else hidden
-                b.addStyle(mark, a, a + st.open.length)
-                b.addStyle(mark, z - st.close.length, z)
+            if (look != null) b.addStyle(look, sp.textStart, sp.textEnd)
+            // Marks show while the caret is at them. An address being edited shows in full.
+            if (near(sp.start, sp.end)) { if (sp.style != null) { b.addStyle(SpanStyle(color = dim), sp.start, sp.textStart); b.addStyle(SpanStyle(color = dim), sp.textEnd, sp.end) } }
+            else {
+                if (sp.textStart > sp.start) b.addStyle(hidden, sp.start, sp.textStart)
+                if (sp.end > sp.textEnd) b.addStyle(hidden, sp.textEnd, sp.end)
             }
-        }
-        for (mt in linkRe.findAll(scanText(body))) {
-            val a = o + mt.range.first
-            val z = o + mt.range.last + 1
-            val textEnd = o + mt.groups[1]!!.range.last + 1
-            b.addStyle(SpanStyle(color = NotesBlue, textDecoration = TextDecoration.Underline), a + 1, textEnd)
-            if (!near(a, z)) { b.addStyle(hidden, a, a + 1); b.addStyle(hidden, textEnd, z) }
-        }
-        // A backslash escape shows only its character.
-        var k = body.indexOf('\\')
-        while (k in 0 until body.length - 1) {
-            if (!near(o + k, o + k + 2)) b.addStyle(hidden, o + k, o + k + 1)
-            k = body.indexOf('\\', k + 2)
         }
     }
 }
@@ -205,12 +196,20 @@ fun DrawScope.drawRich(lay: TextLayoutResult, text: String, lines: List<MdLine>,
     val codeRows = HashSet<Int>()
     val ruleRows = HashSet<Int>()
     var blockTop = -1f
+    var tableTop = 0f
     val radius = 10.dp.toPx()
     val inset = 2.dp.toPx()
     for ((i, l) in lines.withIndex()) {
         val first = lay.getLineForOffset(l.start)
         val last = lay.getLineForOffset(l.end)
-        if (l.inCode) for (r in first..last) codeRows.add(r)
+        if (l.inCode || l.kind == Block.Table) for (r in first..last) codeRows.add(r)
+        if (l.kind == Block.Table) {
+            if (l.label == "head") tableTop = lay.getLineTop(first)
+            val next = lines.getOrNull(i + 1)
+            if (next == null || next.kind != Block.Table || next.label == "head") {
+                drawRoundRect(ink.copy(alpha = 0.065f), Offset(0f, tableTop + inset), Size(size.width, lay.getLineBottom(last) - tableTop - 2 * inset), CornerRadius(radius))
+            }
+        }
         if (l.kind == Block.Fence && l.opens) blockTop = lay.getLineTop(first)
         val closesBlock = l.inCode && blockTop >= 0f && ((l.kind == Block.Fence && !l.opens) || i == lines.size - 1)
         if (closesBlock) {
@@ -234,6 +233,10 @@ fun DrawScope.drawRich(lay: TextLayoutResult, text: String, lines: List<MdLine>,
         when (l.kind) {
             Block.Rule -> if (!(caret >= l.start && caret <= l.end)) {
                 drawLine(ink.copy(alpha = 0.28f), Offset(0f, cy), Offset(size.width, cy), 1.5.dp.toPx())
+            }
+            Block.Table -> if (l.label == "sep" && !(caret >= l.start && caret <= l.end)) {
+                val side = m.codeInset.sp.toPx()
+                drawLine(ink.copy(alpha = 0.25f), Offset(side, cy), Offset(size.width - side, cy), 1.dp.toPx())
             }
             Block.Quote -> {
                 val last = lay.getLineForOffset(l.end)
@@ -285,4 +288,13 @@ fun checkboxAt(lay: TextLayoutResult, text: String, lines: List<MdLine>, m: Metr
     val right = with(density) { (m.listIndent(l)).sp.toPx() + 4.dp.toPx() }
     val left = with(density) { (l.level * m.step).sp.toPx() - 8.dp.toPx() }
     return if (pos.x in left..right) l.start else null
+}
+
+/** The link under a finger at [pos], if any. */
+fun linkAtPoint(lay: TextLayoutResult, text: String, lines: List<MdLine>, pos: Offset): Span? {
+    if (lay.layoutInput.text.length != text.length || lines.isEmpty() || lines.last().end != text.length) return null
+    if (pos.y < 0f || pos.y > lay.size.height) return null
+    val row = lay.getLineForVerticalPosition(pos.y)
+    if (pos.x < lay.getLineLeft(row) || pos.x > lay.getLineRight(row)) return null
+    return linkAt(text, lines, lay.getOffsetForPosition(pos))
 }
