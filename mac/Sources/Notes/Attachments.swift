@@ -46,7 +46,7 @@ enum Attachments {
         return out
     }
 
-    static let max = 50 * 1024 * 1024
+    static let limit = 50 * 1024 * 1024
 
     /// Adds any file to a note. `done` gets the attachment, or nil if the file is over 50 MB or could not be read.
     static func add(_ url: URL, noteId: String, store: Store, done: @escaping (Attachment?) -> Void = { _ in }) {
@@ -62,7 +62,7 @@ enum Attachments {
     /// Stores the file and its thumbnail on this Mac. Pictures are shrunk, animations and other files are kept as they are.
     static func put(_ url: URL, noteId: String) -> Attachment? {
         let v = try? url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
-        guard v?.isDirectory != true, (v?.fileSize ?? 0) <= max, let raw = try? Data(contentsOf: url) else { return nil }
+        guard v?.isDirectory != true, (v?.fileSize ?? 0) <= limit, let raw = try? Data(contentsOf: url) else { return nil }
         let type = UTType(filenameExtension: url.pathExtension)
         var stored = raw, w = 0, h = 0, pages = 0
         var ext = String(url.pathExtension.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(10))
@@ -101,7 +101,7 @@ enum Attachments {
                     guard let p = doc.page(at: i) else { continue }
                     var t = p.string ?? ""
                     if t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        let img = p.thumbnail(of: CGSize(width: 1400, height: 1400 * p.bounds(for: .mediaBox).height / Swift.max(1, p.bounds(for: .mediaBox).width)), for: .mediaBox)
+                        let img = p.thumbnail(of: CGSize(width: 1400, height: 1400 * p.bounds(for: .mediaBox).height / max(1, p.bounds(for: .mediaBox).width)), for: .mediaBox)
                         if let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) { t = recognise(cg) }
                     }
                     texts.append(t)
