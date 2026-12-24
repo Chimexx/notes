@@ -198,7 +198,7 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                 }
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                AttachmentRow(id) { viewing = it }
+                AttachmentRow(id, CardInk) { viewing = it }
                 MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30, ink = CardInk)
                 Spacer(Modifier.height(if (panelOpen) 330.dp else 110.dp))
             }

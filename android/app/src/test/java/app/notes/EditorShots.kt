@@ -110,4 +110,14 @@ class EditorShots {
     @Test fun menuDark() = menu(true)
     @Test fun shareLight() = share(false)
     @Test fun shareDark() = share(true)
+
+    /** A note that was just opened: the cursor sits at the start, on the link, and no marks may show. */
+    @Test fun openedLink() {
+        val body = composeShare("https://www.example.com/share/r/abc123/", "", "Motion ideas").second + "\n\n[https://www.example.com/old/](https://www.example.com/old/)\n\n**Bold** at once"
+        paparazzi.snapshot {
+            Box(Modifier.fillMaxSize().background(editorPaper(1, true)).padding(20.dp)) {
+                MarkdownBody(TextFieldValue(body), { _, _ -> }, Modifier.fillMaxWidth(), "Start writing", ink = DarkInk)
+            }
+        }
+    }
 }

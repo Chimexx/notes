@@ -56,6 +56,7 @@ final class EditorActions: ObservableObject {
         let new = f(old)
         if new != old { MarkdownEditor.replace(tv, with: new) }
         tv.window?.makeFirstResponder(tv)
+        (tv as? NoteTextView)?.writing = true
         refresh()
     }
 
@@ -210,6 +211,16 @@ final class RichLayoutManager: NSLayoutManager {
 
 /// The text view: clicking a checkbox ticks it, and Tab or Shift-Tab moves a list item in or out.
 final class NoteTextView: NSTextView {
+    /// True once someone clicks or types here. Until then a note shows no Markdown marks, wherever the caret starts.
+    var writing = false { didSet { if writing != oldValue { DispatchQueue.main.async { MarkdownEditor.style(self) } } } }
+
+    override func keyDown(with event: NSEvent) { writing = true; super.keyDown(with: event) }
+    override func resignFirstResponder() -> Bool {
+        let ok = super.resignFirstResponder()
+        if ok { writing = false }
+        return ok
+    }
+
     private func checkbox(at p: NSPoint) -> Int? {
         guard let lm = layoutManager as? RichLayoutManager, let tc = textContainer, !string.isEmpty else { return nil }
         let pt = NSPoint(x: p.x - textContainerOrigin.x, y: p.y - textContainerOrigin.y)
@@ -232,6 +243,7 @@ final class NoteTextView: NSTextView {
             MarkdownEditor.replace(self, with: toggleCheck(Ed(string, r.location, r.location + r.length), start))
             return
         }
+        writing = true
         super.mouseDown(with: event)
     }
 
@@ -386,7 +398,8 @@ struct MarkdownEditor: NSViewRepresentable {
         let mono = NSFont.monospacedSystemFont(ofSize: m.codeSize, weight: .regular)
         let sel = tv.selectedRange()
         let selLo = sel.location, selHi = sel.location + sel.length
-        func near(_ a: Int, _ z: Int) -> Bool { selLo <= z && selHi >= a }
+        let writing = (tv as? NoteTextView)?.writing ?? true
+        func near(_ a: Int, _ z: Int) -> Bool { writing && selLo <= z && selHi >= a }
         func hide(_ r: NSRange) {
             guard r.length > 0 else { return }
             storage.addAttributes([.font: NSFont.systemFont(ofSize: 0.1), .foregroundColor: NSColor.clear], range: r)

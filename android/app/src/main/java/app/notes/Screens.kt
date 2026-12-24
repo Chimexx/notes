@@ -174,7 +174,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         }
                         Column(Modifier.weight(1f)) {
                             Text(highlight(n.title.ifBlank { "Untitled" }, q), color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(highlight(snippet(n.body, q), q), color = pal.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
+                            Text(highlight(snippet(plainPreview(n.body), q), q), color = pal.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
                             val nb = Store.notebooks.firstOrNull { it.id == n.notebookId }?.name
                             Text(if (n.quick) "Quick note" else if (nb != null) "Note in $nb" else "Note", color = pal.muted, fontSize = 13.sp)
                         }

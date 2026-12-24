@@ -231,6 +231,21 @@ class ShareActivity : ComponentActivity() {
     }
 }
 
+/** What a shared link or text becomes: the typed title (or the best stand-in for it) and a tidy body. */
+internal fun composeShare(shared: String, subject: String, typed: String): Pair<String, String> {
+    val name = typed.replace(Regex("\\s+"), " ").trim()
+    val found = Regex("https?://\\S+").find(shared)?.value?.trimEnd('.', ',', ';', '!', '"', '\'')
+        ?: return name.ifBlank { subject.trim() } to shared.trim()
+    val short = found.replace(Regex("^https?://(www\\.)?"), "").trimEnd('/')
+    val host = short.substringBefore('/').substringBefore('?')
+    val words = shared.replaceFirst(found, "").trim()
+    val title = name.ifBlank { subject.trim() }.ifBlank { words.lineSequence().first().take(90) }.ifBlank { "Link from $host" }
+    // The address is written short; the full one is what opens. Brackets would end the link early.
+    val label = (if (short.length > 60) short.take(59) + "\u2026" else short).replace('[', '(').replace(']', ')')
+    val link = "[$label](" + found.replace("(", "%28").replace(")", "%29") + ")"
+    return title to listOf(words, link).filter { it.isNotBlank() && it != title }.joinToString("\n\n")
+}
+
 @Composable
 internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShown: Boolean = false, onDone: () -> Unit) {
     val pal = LocalPal.current
@@ -239,7 +254,7 @@ internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShow
     val url = Regex("https?://\\S+").find(shared)?.value
     val headline = subject.ifBlank { shared.lineSequence().firstOrNull { it.isNotBlank() && !it.startsWith("http") }?.take(90) ?: (url ?: "Shared item") }
     val source = url?.let { runCatching { Uri.parse(it).host }.getOrNull() } ?: ""
-    var comment by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
     var addTo by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf("") }
@@ -250,20 +265,16 @@ internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShow
 
     fun save() {
         scope.launch {
-            val piece = buildString {
-                if (url != null) append("[").append(headline).append("](").append(url).append(")")
-                else append(shared)
-                if (comment.isNotBlank()) append("\n\n").append(comment.trim())
-            }
+            val (title, body) = composeShare(shared, subject, name)
             val id: String
             if (addTo && target != null) {
                 val n = Store.get(target!!) ?: return@launch
-                Store.update(n.copy(body = (n.body.trimEnd() + "\n\n" + piece).trim()))
+                Store.update(n.copy(body = (n.body.trimEnd() + "\n\n" + listOf(name.trim(), body).filter { it.isNotBlank() }.joinToString("\n")).trim()))
                 id = n.id
                 saved = "Added to ${n.title.ifBlank { "your note" }}"
             } else {
                 val n = Store.create(null, quick = true)
-                Store.update(n.copy(title = if (url != null) headline else "", body = piece.takeIf { stream == null || it.isNotBlank() } ?: ""))
+                Store.update(n.copy(title = title, body = body))
                 id = n.id
                 saved = "Saved to Quick notes"
             }
@@ -298,10 +309,10 @@ internal fun ShareSheet(shared: String, subject: String, stream: Uri?, startShow
                     Text(headline, color = pal.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (source.isNotEmpty()) Text(source, color = pal.muted, fontSize = 14.sp)
                     BasicTextField(
-                        value = comment, onValueChange = { comment = it },
+                        value = name, onValueChange = { name = it }, maxLines = 3,
                         textStyle = TextStyle(color = pal.text, fontSize = 16.sp), cursorBrush = SolidColor(NotesBlue),
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(pal.btnSoft).padding(14.dp),
-                        decorationBox = { inner -> if (comment.isEmpty()) Text("Add a comment", color = pal.muted, fontSize = 16.sp); inner() },
+                        decorationBox = { inner -> if (name.isEmpty()) Text(if (addTo) "Add a heading (optional)" else "Title", color = pal.muted, fontSize = 16.sp); inner() },
                     )
                 }
                 Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(pal.btnSoft).padding(4.dp)) {

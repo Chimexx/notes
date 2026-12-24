@@ -87,6 +87,8 @@ class RichText(
     private val m: Metrics,
     private val sel: TextRange,
     private val lines: List<MdLine>,
+    /** Marks show only while someone is writing here. A note that was just opened shows none. */
+    private val focused: Boolean = true,
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val s = text.text
@@ -102,7 +104,7 @@ class RichText(
         val dim = ink.copy(alpha = 0.42f)
         val selLo = sel.min
         val selHi = sel.max
-        fun near(r0: Int, r1: Int) = selLo <= r1 && selHi >= r0
+        fun near(r0: Int, r1: Int) = focused && selLo <= r1 && selHi >= r0
         val mono = FontFamily.Monospace
 
         for ((i, l) in lines.withIndex()) {
