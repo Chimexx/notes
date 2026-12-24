@@ -193,18 +193,21 @@ struct IconButton: View {
     var selected: Color? = nil
     var fill = false
     var help = ""
+    /// The button's width and height.
+    var box: CGFloat = 44
     let action: () -> Void
     @Local var hover = false
 
     var body: some View {
         Button(action: action) {
             Glyph(g: g, size: size, color: tint, active: hover, fill: fill)
-                .frame(width: 44, height: 44)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ?? (hover ? Color.black.opacity(0.05) : Color.clear)))
+                .frame(width: box, height: box)
+                .background(RoundedRectangle(cornerRadius: box * 0.27, style: .continuous).fill(selected ?? (hover ? Mac.hover : Color.clear)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle())
         .onHover { hover = $0 }
         .help(help)
+        .accessibilityLabel(help)
     }
 }

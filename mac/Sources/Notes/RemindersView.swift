@@ -23,7 +23,7 @@ struct RemindersView: View {
                 Text("Reminders").font(.system(size: 30, weight: .bold)).foregroundStyle(Palette.ink)
                 Text("\(upcoming.count) upcoming · \(done.count) completed").font(.system(size: 13)).foregroundStyle(Mac.muted)
             }
-            .padding(.top, 34)
+            .padding(.top, 14)
 
             HStack(spacing: 12) {
                 Segmented(tab: $tab)
@@ -283,8 +283,10 @@ struct ReminderEditorSheet: View {
         let next = d.next()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                TextField("", text: $title, prompt: Text("What should I remind you about?").foregroundColor(Mac.muted.opacity(0.75)), axis: .vertical)
-                    .textFieldStyle(.plain).font(.system(size: 21, weight: .semibold)).lineLimit(1...3)
+                TextField("", text: $title, axis: .vertical)
+                    .textFieldStyle(.plain).lineLimit(1...3)
+                    .hint("What should I remind you about?", when: title.isEmpty)
+                    .font(.system(size: 21, weight: .semibold))
                     .onChange(of: title) { _ in chosen = nil }
                 Button(action: { pinned.toggle() }) {
                     Glyph(g: .pin, size: 18, color: pinned ? Palette.blue : Mac.muted, fill: pinned)
@@ -292,8 +294,10 @@ struct ReminderEditorSheet: View {
                 }
                 .buttonStyle(PressStyle()).help(pinned ? "Unpin" : "Pin to top")
             }
-            TextField("", text: $details, prompt: Text("Add notes").foregroundColor(Mac.muted.opacity(0.75)), axis: .vertical)
-                .textFieldStyle(.plain).font(.system(size: 13.5)).foregroundStyle(Palette.ink.opacity(0.8)).lineLimit(1...4).padding(.top, 4)
+            TextField("", text: $details, axis: .vertical)
+                .textFieldStyle(.plain).foregroundStyle(Palette.ink.opacity(0.8)).lineLimit(1...4)
+                .hint("Add notes", when: details.isEmpty)
+                .font(.system(size: 13.5)).padding(.top, 4)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {

@@ -138,8 +138,8 @@ struct QuickCaptureView: View {
                 }
                 .frame(maxHeight: .infinity).padding(.horizontal, 2)
                 if tagsOpen {
-                    TextField("Tags, separated by commas", text: $tags)
-                        .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(Palette.paperInk)
+                    TextField("", text: $tags)
+                        .textFieldStyle(.plain).hint("Add tags, separated by commas", when: tags.isEmpty, Palette.paperInk).font(.system(size: 14)).foregroundStyle(Palette.paperInk)
                         .padding(.horizontal, 10).frame(height: 34)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.paperInk.opacity(0.08)))
                         .padding(.bottom, 6)

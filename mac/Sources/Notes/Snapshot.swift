@@ -74,6 +74,27 @@ enum EditorSnapshot {
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
     }
 
+    /// The whole window with its real frame and buttons, as it looks on screen.
+    private static func shootWindow(_ view: ContentView, _ size: NSSize, _ look: NSAppearance.Name, _ file: String) {
+        let win = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        win.appearance = NSAppearance(named: look)
+        let host = NSHostingView(rootView: view)
+        host.sizingOptions = []
+        win.contentView = host
+        WindowChrome.apply(to: win)
+        win.setFrame(NSRect(origin: .zero, size: size), display: true)
+        for _ in 0..<4 { host.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+        guard let all = win.contentView?.superview, let rep = all.bitmapImageRepForCachingDisplay(in: all.bounds) else { return }
+        all.cacheDisplay(in: all.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
+        for k in [NSWindow.ButtonType.closeButton, .zoomButton] {
+            if let b = win.standardWindowButton(k) {
+                let r = b.convert(b.bounds, to: nil)
+                print("window button \(k.rawValue): centre x \(r.midX), \(win.frame.height - r.midY) from the top; window \(win.frame.size)")
+            }
+        }
+    }
+
     static func render(to path: String) {
         NSApplication.shared.setActivationPolicy(.prohibited)
         fillStore()
@@ -85,6 +106,9 @@ enum EditorSnapshot {
             shoot(SnapshotView(actions: EditorActions(), text: Store.shared.note("n2")!.body, noteId: "n2"), NSSize(width: 760, height: 900), look, "\(path)-media-\(name).png")
             shoot(ReminderEditorSheet(initial: Reminder(), isNew: true) {}.background(Color(nsColor: .windowBackgroundColor)), nil, look, "\(path)-reminder-\(name).png")
             shoot(ReminderEditorSheet(initial: r, isNew: false) {}.background(Color(nsColor: .windowBackgroundColor)), nil, look, "\(path)-reminder-edit-\(name).png")
+            shootWindow(ContentView(open: "n2"), NSSize(width: 1175, height: 754), look, "\(path)-window-\(name).png")
+            shootWindow(ContentView(open: "n1"), NSSize(width: 960, height: 600), look, "\(path)-window-small-\(name).png")
+            shootWindow(ContentView(), NSSize(width: 1175, height: 754), look, "\(path)-window-library-\(name).png")
             shoot(ContentView().background(Color(nsColor: .windowBackgroundColor)), NSSize(width: 1180, height: 760), look, "\(path)-library-\(name).png")
         }
     }

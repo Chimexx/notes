@@ -66,12 +66,14 @@ private let labelNames = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"]
 struct ContentView: View {
     @StateObject private var store = Store.shared
     @Local private var section: NavSection = .all
-    @Local private var openId: String? = nil
+    @Local private var openId: String?
     @Local private var showSync = false
     @Local private var showNewNotebook = false
     @Local private var showSettings = false
     @ObservedObject private var theme = ThemeStore.shared
     @ObservedObject private var remindersNav = RemindersNav.shared
+
+    init(open: String? = nil) { _openId = Local(wrappedValue: open) }
 
     /// Opens a note, asking for Touch ID or the Mac password first when it is locked.
     private func openNote(_ id: String) {
@@ -101,6 +103,7 @@ struct ContentView: View {
             }
         }
         .background(AppBackground())
+        .background(WindowChrome())
         .ignoresSafeArea()
         .preferredColorScheme(theme.scheme)
         .frame(minWidth: 960, minHeight: 600)
@@ -261,7 +264,7 @@ struct Sidebar: View {
                 SyncLine(text: syncLine) { showSync = true }
             }
         }
-        .padding(.top, 38).padding(.bottom, 14).padding(.horizontal, 10)
+        .padding(.top, titleRow + 4).padding(.bottom, 14).padding(.horizontal, 10)
         .frame(width: 236)
         .frame(maxHeight: .infinity, alignment: .top)
         .flatPanel(.trailing)
@@ -309,8 +312,8 @@ struct Rail: View {
             IconButton(g: .gear, tint: Mac.muted, help: "Settings") { showSettings = true }
             IconButton(g: .sync, tint: Mac.muted, help: "Sync") { showSync = true }
         }
-        .padding(.top, 38).padding(.bottom, 14)
-        .frame(width: 72)
+        .padding(.top, titleRow + 4).padding(.bottom, 14)
+        .frame(width: 88)   // wide enough for the three window buttons above it
         .frame(maxHeight: .infinity, alignment: .top)
         .flatPanel(.trailing)
     }
@@ -716,7 +719,7 @@ struct Library: View {
                 .glass(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 if section != .trash { NewNoteButton(action: create) }
             }
-            .padding(.top, 34).padding(.trailing, 30)
+            .frame(height: titleRow).padding(.top, 4).padding(.trailing, 30)
             ColorDots(selected: $colorFilter).padding(.top, 12).padding(.bottom, 8).padding(.trailing, 30)
 
             if !query.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -1150,7 +1153,7 @@ struct NoteListColumn: View {
                     openId = store.create(notebookId: notebookId(section)).id
                 }
             }
-            .padding(.leading, 6).padding(.trailing, 8).padding(.top, 30).padding(.bottom, 6)
+            .padding(.leading, 6).padding(.trailing, 8).frame(height: titleRow).padding(.bottom, 6)
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 2) {
@@ -1334,7 +1337,7 @@ struct EditorView: View {
                     FormatToolbar(actions: actions, compact: true, onImage: attachFiles)
                     FormatToolbar(actions: actions, compact: true, mini: true, onImage: attachFiles)
                 }
-                .padding(.leading, 22).padding(.trailing, 56).padding(.top, 26)
+                .padding(.leading, 22).padding(.trailing, 56).frame(height: titleRow)
                 TextField("Title", text: $title)
                     .textFieldStyle(.plain)
                     .font(.system(size: 32, weight: .bold))
@@ -1396,17 +1399,18 @@ struct EditorView: View {
     private func inspector(_ n: Note?) -> some View {
         let fav = n?.favorite ?? false
         return VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 4) {
-                IconButton(g: .star, tint: fav ? Palette.gold : Palette.ink, fill: fav, help: "Favorite") { edit { $0.favorite.toggle() } }
+            // Six buttons share the panel's width; Move to Trash stands a little apart from the rest.
+            HStack(spacing: 0) {
+                IconButton(g: .star, tint: fav ? Palette.gold : Palette.ink, fill: fav, help: fav ? "Remove from favorites" : "Add to favorites", box: 34) { edit { $0.favorite.toggle() } }
                 IconButton(g: .lock, tint: (n?.locked ?? false) ? Palette.blue : Palette.ink,
-                           help: (n?.locked ?? false) ? "Remove lock" : "Lock note") {
+                           help: (n?.locked ?? false) ? "Remove lock" : "Lock note", box: 34) {
                     if n?.locked ?? false {
                         Gate.require("Remove the lock from this note") { edit { $0.locked = false } }
                     } else if Gate.available() {
                         edit { $0.locked = true }
                     }
                 }
-                IconButton(g: .bell, help: "Remind me about this note") {
+                IconButton(g: .bell, help: "Remind me about this note", box: 34) {
                     pending?.cancel(); save()
                     var r = Reminder()
                     let first = bodyText.components(separatedBy: "\n").map { plainPreview($0).trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
@@ -1414,20 +1418,24 @@ struct EditorView: View {
                     r.noteId = id
                     remindDraft = r
                 }
-                IconButton(g: .clock, help: "Version history") { pending?.cancel(); save(); showHistory = true }
-                IconButton(g: .up, help: "Export as .md", action: exportMarkdown)
-                IconButton(g: .trash, tint: Color(hex: 0xE5534B), help: "Move to Trash") { confirmTrash = true }
+                IconButton(g: .clock, help: "Version history", box: 34) { pending?.cancel(); save(); showHistory = true }
+                IconButton(g: .up, help: "Export as Markdown", box: 34, action: exportMarkdown)
+                Spacer(minLength: 0)
+                IconButton(g: .trash, tint: Color(hex: 0xE5534B), help: "Move to Trash", box: 34) { confirmTrash = true }
             }
+            .padding(.horizontal, -6)   // the icons, not their padding, line up with what is below
+            .frame(height: titleRow)
             VStack(alignment: .leading, spacing: 8) {
                 caption("Color label")
-                HStack(spacing: 8) {
+                HStack(spacing: 0) {
                     ForEach(0..<Palette.labels.count, id: \.self) { i in
+                        if i > 0 { Spacer(minLength: 0) }
                         Button(action: { edit { $0.label = $0.label == i + 1 ? 0 : i + 1 } }) {
                             ZStack {
-                                if n?.label == i + 1 { Circle().stroke(Palette.ink, lineWidth: 2).frame(width: 32, height: 32) }
-                                Circle().fill(Palette.labels[i]).frame(width: 26, height: 26)
+                                if n?.label == i + 1 { Circle().stroke(Palette.ink, lineWidth: 2).frame(width: 29, height: 29) }
+                                Circle().fill(Palette.labels[i]).frame(width: 23, height: 23)
                             }
-                            .frame(width: 30, height: 32).contentShape(Rectangle())
+                            .frame(width: 31, height: 32).contentShape(Rectangle())
                         }
                         .buttonStyle(PressStyle())
                         .help(labelNames[i])
@@ -1436,11 +1444,11 @@ struct EditorView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 caption("Paper")
-                LazyVGrid(columns: [GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8), GridItem(.fixed(44), spacing: 8)], alignment: .leading, spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                     ForEach(0..<Palette.paper.count, id: \.self) { i in
                         Button(action: { edit { $0.paper = i } }) {
                             RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Palette.editorPaper[i])
-                                .frame(width: 44, height: 26)
+                                .frame(maxWidth: .infinity).frame(height: 28)
                                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .stroke(n?.paper == i ? Palette.blue : Mac.inputBorder, lineWidth: n?.paper == i ? 2 : 1))
                         }
@@ -1450,8 +1458,10 @@ struct EditorView: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 caption("Tags")
-                TextField("Tags, separated by commas", text: Binding(get: { n?.tags ?? "" }, set: { t in edit { $0.tags = t } }))
-                    .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(Palette.ink)
+                TextField("", text: Binding(get: { n?.tags ?? "" }, set: { t in edit { $0.tags = t } }))
+                    .textFieldStyle(.plain).foregroundStyle(Palette.ink)
+                    .hint("Add tags, separated by commas", when: (n?.tags ?? "").isEmpty)
+                    .font(.system(size: 13))
                     .padding(.horizontal, 10).frame(height: 36)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
@@ -1465,20 +1475,23 @@ struct EditorView: View {
                     HStack(spacing: 10) {
                         Glyph(g: .folder, size: 18, color: store.notebooks.first { $0.id == n?.notebookId }.map(folderColor) ?? Mac.muted)
                         Text(store.notebooks.first { $0.id == n?.notebookId }?.name ?? "No folder")
-                            .font(.system(size: 14)).foregroundStyle(Palette.ink)
+                            .font(.system(size: 13)).foregroundStyle(Palette.ink).lineLimit(1)
                         Spacer(minLength: 0)
+                        Glyph(g: .chevR, size: 11, color: Mac.muted).rotationEffect(.degrees(90))
                     }
                     .padding(.horizontal, 10).frame(height: 36)
                     .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Mac.inputBorder, lineWidth: 1))
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                // A plain button style: the borderless one drops the box and icon and keeps only the words.
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 16)
-        .frame(width: 248)
+        .padding(.horizontal, 16).padding(.bottom, 16)
+        .frame(width: 248, alignment: .leading)
         .frame(maxHeight: .infinity, alignment: .top)
+        .clipped()
         .flatPanel(.leading)
     }
 }
@@ -1567,7 +1580,7 @@ struct HistoryView: View {
                 }
                 Spacer()
             }
-            .padding(.horizontal, 44).padding(.top, 52)
+            .padding(.horizontal, 44).padding(.top, titleRow + 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(paper)
 
@@ -1575,8 +1588,9 @@ struct HistoryView: View {
                 HStack {
                     Text("Version history").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.ink)
                     Spacer()
-                    IconButton(g: .close, help: "Close version history", action: onClose)
+                    IconButton(g: .close, help: "Close version history", box: 34, action: onClose)
                 }
+                .frame(height: titleRow)
                 Text("Kept for 30 days on this Mac").font(.system(size: 12)).foregroundStyle(Mac.muted)
                 ScrollView {
                     VStack(spacing: 4) {
@@ -1615,7 +1629,7 @@ struct HistoryView: View {
                 }
                 .frame(maxWidth: .infinity).frame(height: 44)
             }
-            .padding(.horizontal, 16).padding(.top, 26).padding(.bottom, 16)
+            .padding(.horizontal, 16).padding(.bottom, 16)
             .frame(width: 248)
             .frame(maxHeight: .infinity, alignment: .top)
             .flatPanel(.leading)
