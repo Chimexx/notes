@@ -686,9 +686,9 @@ struct Library: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(sectionTitle(section, store)).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.ink)
+                    Text(sectionTitle(section, store)).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1).layoutPriority(1)
                     Text((section == .all && colorFilter == 0 ? "\(store.notebooks.count) \(store.notebooks.count == 1 ? "folder" : "folders") · " : "") + "\(notes.count) \(notes.count == 1 ? "note" : "notes")")
-                        .font(.system(size: 13)).foregroundStyle(Mac.muted)
+                        .font(.system(size: 13)).foregroundStyle(Mac.muted).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer()
                 HStack(spacing: 8) {
