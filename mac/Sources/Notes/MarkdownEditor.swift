@@ -131,7 +131,7 @@ final class RichLayoutManager: NSLayoutManager {
                 if l.label == "head" { top = fragment(l.start).minY }
                 if i + 1 == lines.count || lines[i + 1].kind != .table || lines[i + 1].label == "head" {
                     editorInk.withAlphaComponent(0.065).setFill()
-                    NSBezierPath(roundedRect: NSRect(x: origin.x, y: origin.y + top + 2, width: width, height: fragment(l.end).maxY - top - 4), xRadius: 9, yRadius: 9).fill()
+                    NSBezierPath(roundedRect: NSRect(x: origin.x, y: origin.y + top + 2, width: width, height: fragment(l.end).maxY - top + 3), xRadius: 9, yRadius: 9).fill()
                 }
             }
         }

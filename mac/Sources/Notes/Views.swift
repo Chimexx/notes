@@ -422,6 +422,8 @@ struct NoteTile: View {
                         }
                     }
                     .clipShape(FoldShape(cut: fold))
+                    FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : Color.black.opacity(0.28))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 } else {
                 Text(plainPreview(String(note.body.prefix(700))))
                     .font(.system(size: compact ? 8 : 12))
@@ -688,7 +690,7 @@ struct Library: View {
                 Spacer()
                 HStack(spacing: 8) {
                     Glyph(g: .search, size: 18, color: searchFocused ? Palette.blue : Mac.muted)
-                    TextField("Search notes, files and reminders", text: $query).textFieldStyle(.plain).font(.system(size: 14))
+                    TextField("Search", text: $query).textFieldStyle(.plain).font(.system(size: 14))
                         .focused($searchFocused)
                         .onExitCommand { query = ""; searchFocused = false }
                     if !query.isEmpty {

@@ -283,7 +283,7 @@ struct ReminderEditorSheet: View {
         let next = d.next()
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                TextField("What should I remind you about?", text: $title, axis: .vertical)
+                TextField("", text: $title, prompt: Text("What should I remind you about?").foregroundColor(Mac.muted.opacity(0.75)), axis: .vertical)
                     .textFieldStyle(.plain).font(.system(size: 21, weight: .semibold)).lineLimit(1...3)
                     .onChange(of: title) { _ in chosen = nil }
                 Button(action: { pinned.toggle() }) {
@@ -292,7 +292,7 @@ struct ReminderEditorSheet: View {
                 }
                 .buttonStyle(PressStyle()).help(pinned ? "Unpin" : "Pin to top")
             }
-            TextField("Add notes", text: $details, axis: .vertical)
+            TextField("", text: $details, prompt: Text("Add notes").foregroundColor(Mac.muted.opacity(0.75)), axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 13.5)).foregroundStyle(Palette.ink.opacity(0.8)).lineLimit(1...4).padding(.top, 4)
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -361,7 +361,7 @@ struct ReminderEditorSheet: View {
                         DatePicker("", selection: $at, displayedComponents: .hourAndMinute).labelsHidden().datePickerStyle(.field)
                         Menu {
                             ForEach(0..<48, id: \.self) { i in Button(Dates.time(hour: i / 2, minute: i % 2 * 30)) { set(hour: i / 2, minute: i % 2 * 30) } }
-                        } label: { Glyph(g: .chevR, size: 11, color: Mac.muted).rotationEffect(.degrees(90)).frame(width: 18, height: 20).contentShape(Rectangle()) }
+                        } label: { Image(systemName: "chevron.up.chevron.down") }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Common times")
                     }
                 }
@@ -391,7 +391,7 @@ struct ReminderEditorSheet: View {
                         .buttonStyle(.plain).help(weekdayShort[i])
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing).padding(.bottom, 10)
+                .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 8).padding(.bottom, 10)
             }
             OptionRow(g: .bell, label: "Early alert") {
                 Picker("", selection: Binding(get: { Reminder.earlyFor(early, allDay: allDay, category: category) }, set: { early = $0 })) {

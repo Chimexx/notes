@@ -1,5 +1,7 @@
 # Design check
 
+> Written for the first version. Most of what it lists as not built exists now.
+
 Each screen was compared with its design file (`project/*.dc.html`) by reading the design source and
 matching its sizes, colours, icons and press/hover behaviour. Nothing here has been rendered by the
 author, so the first run on a device is the real check.

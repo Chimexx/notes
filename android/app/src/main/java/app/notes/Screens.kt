@@ -110,7 +110,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val fileHits = if (q.isEmpty() || tab == 1) emptyList() else Store.attachments.filter { a ->
         val n = Store.get(a.noteId)
         n != null && n.trashedAt == null && !Gate.isLocked(n) && (a.ocr.contains(q, true) || a.name.contains(q, true)) &&
-            (tab == 0 || (tab == 2 && !a.isPdf) || (tab == 3 && a.isPdf))
+            (tab == 0 || (tab == 2 && a.isImage) || (tab == 3 && a.isPdf))
     }
     val total = results.size + fileHits.size
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -155,10 +155,10 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (String) -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(highlight(a.name.substringBeforeLast('.'), q), color = pal.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (a.isPdf) Text(highlight("\u201C" + snippet(inOcr, q) + "\u201D", q), color = pal.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
-                            else Text(highlight("Text in the picture: " + snippet(inOcr, q), q), color = pal.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
+                            else if (inOcr.isNotEmpty()) Text(highlight("Text in the picture: " + snippet(inOcr, q), q), color = pal.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 2.dp))
                             val page = if (a.isPdf) Attach.pageOf(a.ocr, q) else 0
                             Text(
-                                if (a.isPdf) "PDF" + (if (page > 0) ", page $page" else "") else "Image in ${note?.title?.ifBlank { "Untitled" } ?: "a note"}",
+                                if (a.isPdf) "PDF" + (if (page > 0) ", page $page" else "") else (if (a.isImage) "Image" else a.ext.uppercase()) + " in ${note?.title?.ifBlank { "Untitled" } ?: "a note"}",
                                 color = pal.muted, fontSize = 13.sp,
                             )
                         }
