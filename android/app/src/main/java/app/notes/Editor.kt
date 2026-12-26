@@ -234,10 +234,14 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
                     Text("#$t", fontSize = 13.sp, color = NotesBlue, fontWeight = FontWeight.SemiBold)
                 }
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            // With the keyboard up, the writing area ends above the keyboard and the toolbar, so the line
+            // being typed scrolls into view instead of hiding behind them.
+            val typing = imeInset > bottomInset
+            val viewportBottom = if (typing) imeInset + 66.dp + (if (panelOpen) 300.dp else 0.dp) else 0.dp
+            Column(Modifier.weight(1f).fillMaxWidth().padding(bottom = viewportBottom).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
                 AttachmentRow(id, CardInk, remember(body.text) { blobsIn(body.text) }) { viewing = it }
                 MarkdownBody(body, { v, force -> change(v, force) }, Modifier.fillMaxWidth().defaultMinSize(minHeight = 400.dp), "Start writing", lineHeight = 30, ink = CardInk, media = remember(id, live.locked) { MediaHost(id, !live.locked) { viewing = it } }, onFiles = ::addFiles)
-                Spacer(Modifier.height(if (panelOpen) 330.dp else 110.dp))
+                Spacer(Modifier.height(if (typing) 24.dp else if (panelOpen) 330.dp else 110.dp))
             }
         }
 

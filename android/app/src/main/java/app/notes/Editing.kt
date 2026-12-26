@@ -32,6 +32,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -115,6 +117,7 @@ fun MarkdownBody(
     else MarkdownField(value, onChange, modifier, placeholder, ink, media)
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun MarkdownField(value: TextFieldValue, onChange: (TextFieldValue, Boolean) -> Unit, modifier: Modifier, placeholder: String, ink: Color, media: MediaHost?) {
     val ctx = LocalContext.current
@@ -140,6 +143,20 @@ private fun MarkdownField(value: TextFieldValue, onChange: (TextFieldValue, Bool
         shown.indices.associate { shown[it].first.line.start to with(density) { heights[it].toSp().value } }
     }
     val look = remember(value.text, value.selection, ink, m, focused, tall) { RichText(ink, m, value.selection, lines, focused, tall) }
+    // Keeps the line being typed on screen: after each change (and when the keyboard opens), the scrolling
+    // parent moves so the cursor, with a line of room under it, is in view.
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    val imeBottom = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(density)
+    LaunchedEffect(value.text, value.selection, focused, imeBottom) {
+        if (!focused) return@LaunchedEffect
+        androidx.compose.runtime.withFrameNanos { }
+        val l = layout ?: return@LaunchedEffect
+        if (l.layoutInput.text.length != value.text.length) return@LaunchedEffect
+        val r = l.getCursorRect(value.selection.end.coerceIn(0, value.text.length))
+        val below = with(density) { 56.dp.toPx() }
+        val above = with(density) { 16.dp.toPx() }
+        bring.bringIntoView(androidx.compose.ui.geometry.Rect(r.left, r.top - above, r.right + 1f, r.bottom + below))
+    }
     BasicTextField(
         value = value,
         onValueChange = { onChange(mdOnValueChange(value, it), false) },
@@ -148,6 +165,7 @@ private fun MarkdownField(value: TextFieldValue, onChange: (TextFieldValue, Bool
         visualTransformation = look,
         onTextLayout = { layout = it },
         modifier = modifier
+            .bringIntoViewRequester(bring)
             .onFocusChanged { focused = it.isFocused }
             .onSizeChanged { widthPx = it.width }
             .pointerInput(Unit) {
