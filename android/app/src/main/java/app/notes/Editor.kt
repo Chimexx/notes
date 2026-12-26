@@ -247,6 +247,53 @@ fun Editor(id: String, onHistory: (String) -> Unit = {}, onClose: () -> Unit) {
 
         // The floating glass toolbar from the design.
         val toolbarBottom = if (imeInset > bottomInset) imeInset + 8.dp else bottomInset + 18.dp
+        // A copied picture or file: offer it right above the toolbar, so pasting it does not depend on the
+        // keyboard or the long-press menu.
+        val clipCtx = androidx.compose.ui.platform.LocalContext.current
+        val cm = remember { clipCtx.getSystemService(android.content.ClipboardManager::class.java) }
+        var clipFiles by remember { mutableStateOf(false) }
+        var clipDismissed by remember { mutableStateOf<CharSequence?>(null) }
+        fun clipLabel(): CharSequence = cm?.primaryClipDescription?.let { "${it.label}|${it.timestamp}|${it.getMimeType(0)}" } ?: ""
+        fun checkClip() { clipFiles = holdsFiles(cm?.primaryClipDescription) && clipLabel() != clipDismissed }
+        DisposableEffect(cm) {
+            val l = android.content.ClipboardManager.OnPrimaryClipChangedListener { clipDismissed = null; checkClip() }
+            cm?.addPrimaryClipChangedListener(l)
+            checkClip()
+            onDispose { cm?.removePrimaryClipChangedListener(l) }
+        }
+        DisposableEffect(owner) {
+            val w = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) checkClip() }
+            owner.lifecycle.addObserver(w)
+            onDispose { owner.lifecycle.removeObserver(w) }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            clipFiles && !live.locked,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = toolbarBottom + 66.dp),
+            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+            exit = androidx.compose.animation.fadeOut(),
+        ) {
+            val image = cm?.primaryClipDescription?.let { d -> (0 until d.mimeTypeCount).any { d.getMimeType(it).startsWith("image/") } } == true
+            Row(
+                Modifier.glass(RoundedCornerShape(22.dp), pg).padding(start = 6.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(18.dp)).clickable {
+                        val files = filesOn(cm?.primaryClip)
+                        clipDismissed = clipLabel(); clipFiles = false
+                        if (files.isEmpty()) toast = "That copy can't be read" else addFiles(files)
+                    }.padding(horizontal = 10.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Glyph(if (image) G.Image else G.Clip, NotesBlue, 18.dp, false)
+                    Text(if (image) "Paste copied picture" else "Paste copied file", color = CardInk, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(
+                    Modifier.size(34.dp).clip(CircleShape).clickable { clipDismissed = clipLabel(); clipFiles = false },
+                    contentAlignment = Alignment.Center,
+                ) { Glyph(G.Close, CardInk.copy(alpha = 0.6f), 14.dp, false) }
+            }
+        }
         Box(Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = toolbarBottom)) {
             FormatBar(
                 value = body, ink = CardInk, onChange = { change(it, force = true) },
