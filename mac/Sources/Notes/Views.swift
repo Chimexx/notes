@@ -59,7 +59,7 @@ private func notebookId(_ s: NavSection) -> String? {
     return nil
 }
 
-private let labelNames = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"]
+let labelNames = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple"]
 
 // MARK: - Root
 
@@ -662,6 +662,9 @@ struct Library: View {
                         open(n.id)
                     }
                 }
+                .contextMenu {
+                    NoteMenu(store: store, ids: selected.contains(n.id) ? selected.sorted() : [n.id]) { _ in endSelect() }
+                }
             }
         }
     }
@@ -1163,6 +1166,11 @@ struct NoteListColumn: View {
                                 NSApp.keyWindow?.makeFirstResponder(nil)
                                 open(n.id)
                             }
+                            .contextMenu {
+                                NoteMenu(store: store, ids: [n.id]) { removed in
+                                    if removed.contains(openId ?? "") { openId = nil }
+                                }
+                            }
                             .id(n.id)
                         }
                     }
@@ -1340,7 +1348,12 @@ struct EditorView: View {
                     FormatToolbar(actions: actions, compact: true, mini: true, onImage: attachFiles)
                 }
                 .padding(.leading, 16).padding(.trailing, 50).frame(height: titleRow)
-                TextField("Title", text: $title)
+                // Grows downwards, so a long title wraps instead of sliding out of sight.
+                TextField("Title", text: $title, axis: .vertical)
+                    .lineLimit(1...6)
+                    .onChange(of: title) { t in
+                        if t.contains(where: \.isNewline) { title = t.split(whereSeparator: \.isNewline).joined(separator: " ") }
+                    }
                     .textFieldStyle(.plain)
                     .font(.system(size: 32, weight: .bold))
                     .foregroundStyle(Palette.paperInk)

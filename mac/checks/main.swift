@@ -118,5 +118,7 @@ let fl = ["Work/attachments/My photo.webp", "img/Pasted image.png", "files/a.doc
 same("resolve", [resolveRef("attachments/My photo.webp", "Work", fl), resolveRef("Pasted image.png", "Work", fl), resolveRef("../files/a.docx", "Work", fl), resolveRef("none.png", "", fl)], [fl[0], fl[1], fl[2], nil])
 same("gone", [planGone(trashed: true, blank: false, missing: 1, synced: 20), planGone(trashed: false, blank: false, missing: 1, synced: 20), planGone(trashed: false, blank: false, missing: 15, synced: 20)], [.delete, .trash, .reupload])
 print(listNumbers(parseMd("1. a\n1. b\n  1. c\n1. d")).sorted { $0.key < $1.key })
+same("add a tag", addingTags("", "home"), "home")
+same("add more", addingTags("home, work", "#Home, big idea,, "), "home, work, big-idea")
 print(fails == 0 ? "ALL PASS" : "\(fails) FAILED")
 if fails > 0 { exit(1) }

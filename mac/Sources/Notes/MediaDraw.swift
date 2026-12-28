@@ -226,3 +226,28 @@ func tell(_ title: String, _ text: String = "") {
     a.informativeText = text
     if let w = NSApp.keyWindow { a.beginSheetModal(for: w) } else { a.runModal() }
 }
+
+/// Asks for one line of text; nil when cancelled or left empty.
+func ask(_ title: String, placeholder: String, button: String) -> String? {
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+    field.placeholderString = placeholder
+    let a = NSAlert()
+    a.messageText = title
+    a.accessoryView = field
+    a.addButton(withTitle: button)
+    a.addButton(withTitle: "Cancel")
+    a.window.initialFirstResponder = field
+    guard a.runModal() == .alertFirstButtonReturn else { return nil }
+    let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? nil : text
+}
+
+/// True when the person presses `button`.
+func confirm(_ title: String, _ text: String, button: String) -> Bool {
+    let a = NSAlert()
+    a.messageText = title
+    a.informativeText = text
+    a.addButton(withTitle: button).hasDestructiveAction = true
+    a.addButton(withTitle: "Cancel")
+    return a.runModal() == .alertFirstButtonReturn
+}

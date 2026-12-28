@@ -55,7 +55,7 @@ enum EditorSnapshot {
         s.attachments = [pic, xls]
         s.notebooks = [Notebook(id: "b1", name: "Work", color: 1), Notebook(id: "b2", name: "Banking", locked: true, color: 3)]
         s.notes = [
-            note("n1", "Weekend plan", sample, 1, label: 2, fav: true),
+            note("n1", "Weekend plan with a title long enough to wrap onto a second line", sample, 1, label: 2, fav: true),
             note("n2", "Flat viewing", "Two bedrooms, quiet street.\n![Living room.png](\(pic.file))\n[Budget 2027.xlsx](\(xls.file))\nhttps://www.example.com/flats/12\nAsk about parking.", 0, days: 1),
             note("n3", "", "Remember the **charger**", 2, days: 3, quick: true), note("n4", "Recipes", "| Item | Qty |\n|---|---|\n| Rice | 2 |", 4, label: 4, days: 40),
         ]
