@@ -408,8 +408,6 @@ struct NoteTile: View {
         let fold: CGFloat = compact ? 16 : (hover ? 36 : 26)
         return ZStack(alignment: .topLeading) {
             FoldShape(cut: fold).fill(paper)
-            FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : Color.black.opacity(0.13))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             if locked {
                 Glyph(g: .lock, size: compact ? 20 : 30, color: dyn(0x1C2430, 0xB9C1CE))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -425,8 +423,6 @@ struct NoteTile: View {
                         }
                     }
                     .clipShape(FoldShape(cut: fold))
-                    FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : Color.black.opacity(0.28))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 } else {
                 Text(plainPreview(String(note.body.prefix(700))))
                     .font(.system(size: compact ? 8 : 12))
@@ -434,13 +430,21 @@ struct NoteTile: View {
                     .foregroundStyle(Palette.cardText)
                     .multilineTextAlignment(.leading)
                     .padding(.leading, compact ? 7 : 12).padding(.top, compact ? 7 : 12).padding(.bottom, compact ? 4 : 10)
-                    .padding(.trailing, compact ? 18 : 46)
+                    .padding(.trailing, compact ? 12 : fold)   // narrow tiles need the width for whole words
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
                 }
             }
         }
         .frame(height: h)
+        // The folded corner is drawn last and solid, so no picture or words show over or through it.
+        .overlay(alignment: .topTrailing) {
+            ZStack {
+                FlapShape(size: fold).fill(labelled ? Palette.labels[note.label - 1] : paper)
+                if !labelled { FlapShape(size: fold).fill(Color.black.opacity(0.22)) }
+            }
+            .frame(width: fold, height: fold)
+        }
         .overlay(alignment: .topLeading) {
             if selecting && !compact { Radio(on: isSelected).padding(8) }
         }
@@ -690,8 +694,12 @@ struct Library: View {
             HStack(alignment: .center, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(sectionTitle(section, store)).font(.system(size: 24, weight: .semibold)).foregroundStyle(Palette.ink).lineLimit(1).layoutPriority(1)
-                    Text((section == .all && colorFilter == 0 ? "\(store.notebooks.count) \(store.notebooks.count == 1 ? "folder" : "folders") · " : "") + "\(notes.count) \(notes.count == 1 ? "note" : "notes")")
-                        .font(.system(size: 13)).foregroundStyle(Mac.muted).lineLimit(1).truncationMode(.tail)
+                    // Shown whole or not at all, never cut off with dots.
+                    ViewThatFits(in: .horizontal) {
+                        Text((section == .all && colorFilter == 0 ? "\(store.notebooks.count) \(store.notebooks.count == 1 ? "folder" : "folders") · " : "") + "\(notes.count) \(notes.count == 1 ? "note" : "notes")")
+                            .font(.system(size: 13)).foregroundStyle(Mac.muted).lineLimit(1).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                 }
                 Spacer()
                 HStack(spacing: 8) {

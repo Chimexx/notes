@@ -102,6 +102,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -947,7 +948,8 @@ fun NoteTile(
     val dim by animateFloatAsState(if (dragging) 0.35f else 1f, tween(200), label = "dim")
 
     val paper = if (locked) pal.lockedPaper else PaperColors[n.paper % PaperColors.size]
-    val foldColor = if (n.label > 0) LabelColors[n.label - 1] else Color(0x21000000)
+    // Solid, never see-through: the corner sits above the page, so no picture or words may show through it.
+    val foldColor = if (n.label > 0) LabelColors[n.label - 1] else Color(0x38000000).compositeOver(paper)
     val dateText = Dates.stamp(n.updatedAt)
     val slop = with(density) { 10.dp.toPx() }
 

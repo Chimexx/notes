@@ -70,6 +70,12 @@ class ScreenShots {
 
     @Test fun homeLight() = shot(false) { Home({}, {}, {}, {}) }
     @Test fun homeDark() = shot(true) { Home({}, {}, {}, {}) }
+    /** Every tile layout with a picture: the folded corner must stay on top. */
+    @Test fun tiles() = shot(false) { p ->
+        Column(Modifier.padding(24.dp)) {
+            ViewMode.entries.forEach { view -> NoteTile(Store.get("n2")!!, p, "tiles", 0, view) {} }
+        }
+    }
     @Test fun settings() = shot(false) { SettingsScreen {} }
     @Test fun media() = shot(false) {
         Box(Modifier.fillMaxSize().background(PaperColors[0]).padding(20.dp)) {

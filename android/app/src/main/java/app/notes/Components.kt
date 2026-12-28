@@ -37,6 +37,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,14 +79,26 @@ fun Modifier.pressScale(source: InteractionSource, to: Float = 0.94f): Modifier 
 
 /** A 44 dp icon button with the design's per-icon press animation. */
 @Composable
-fun IconBtn(g: G, tint: Color, size: Dp = 24.dp, filled: Boolean = false, onClick: () -> Unit) {
+fun IconBtn(g: G, tint: Color, size: Dp = 24.dp, filled: Boolean = false, label: String = spokenName(g), onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     Box(
         Modifier.size(44.dp).pressScale(source).clip(RoundedCornerShape(22.dp))
-            .clickable(interactionSource = source, indication = null, onClick = onClick),
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { Glyph(g, tint, size, pressed, filled) }
+}
+
+/** What a screen reader says for an icon-only button. */
+private fun spokenName(g: G): String = when (g) {
+    G.Cal -> "Calendar"
+    G.ChevL -> "Previous"
+    G.ChevR -> "Next"
+    G.Clip -> "Attach"
+    G.Gear -> "Settings"
+    G.Trash -> "Delete"
+    else -> g.name
 }
 
 /** The small pill button used on cards: Sync now, Restore, Import. */
