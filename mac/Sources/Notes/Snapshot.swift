@@ -74,6 +74,17 @@ enum EditorSnapshot {
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
     }
 
+    /// Lines wrap at the text view's edge, so the text view must be exactly as wide as the room it shows in.
+    private static func checkWrap(in view: NSView, _ name: String) {
+        if let text = view as? NoteTextView, let room = text.enclosingScrollView?.contentSize.width {
+            let wraps = abs(text.frame.width - room) < 1
+            print("wrap check \(wraps ? "ok" : "FAIL"): \(name): text \(text.frame.width), room \(room)")
+            if !wraps { wrapFailed = true }
+        }
+        for child in view.subviews { checkWrap(in: child, name) }
+    }
+    private static var wrapFailed = false
+
     /// The whole window with its real frame and buttons, as it looks on screen.
     private static func shootWindow(_ view: ContentView, _ size: NSSize, _ look: NSAppearance.Name, _ file: String) {
         let win = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -92,6 +103,7 @@ enum EditorSnapshot {
         p.arguments = ["-x", "-o", "-l\(win.windowNumber)", file.replacingOccurrences(of: ".png", with: "-screen.png")]
         try? p.run(); p.waitUntilExit()
         defer { win.orderOut(nil) }
+        checkWrap(in: host, URL(fileURLWithPath: file).lastPathComponent)
         guard let all = win.contentView?.superview, let rep = all.bitmapImageRepForCachingDisplay(in: all.bounds) else { return }
         all.cacheDisplay(in: all.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: file))
@@ -145,6 +157,7 @@ enum EditorSnapshot {
             shootWindow(ContentView(), NSSize(width: 1175, height: 754), look, "\(path)-window-library-\(name).png")
             shoot(ContentView().background(Color(nsColor: .windowBackgroundColor)), NSSize(width: 1180, height: 760), look, "\(path)-library-\(name).png")
         }
+        if wrapFailed { exit(1) }
     }
 }
 
