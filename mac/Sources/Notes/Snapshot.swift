@@ -85,6 +85,52 @@ enum EditorSnapshot {
     }
     private static var wrapFailed = false
 
+    /// Types long lines into a real window, as a person would, then narrows and widens it.
+    private static func checkTyping(to path: String) {
+        let long = String(repeating: "the quick brown fox jumps over the lazy dog ", count: 6)
+        for id in ["n1", "n2"] {
+            let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: ContentView(open: id))
+            host.sizingOptions = []
+            win.contentView = host
+            WindowChrome.apply(to: win)
+            win.makeKeyAndOrderFront(nil)
+            func settle() { for _ in 0..<4 { host.layoutSubtreeIfNeeded(); RunLoop.current.run(until: Date().addingTimeInterval(0.3)) } }
+            func editor(_ v: NSView) -> NoteTextView? { (v as? NoteTextView) ?? v.subviews.lazy.compactMap { editor($0) }.first }
+            settle()
+            guard let text = editor(host) else { print("typing check FAIL: \(id): no editor"); wrapFailed = true; continue }
+            win.makeFirstResponder(text)
+            text.writing = true
+            text.setSelectedRange(NSRange(location: text.string.n, length: 0))
+            func check(_ step: String) {
+                settle()
+                guard let lm = text.layoutManager, let tc = text.textContainer, let room = text.enclosingScrollView?.contentSize.width else { return }
+                lm.ensureLayout(for: tc)
+                let used = lm.usedRect(for: tc).maxX
+                let shown = text.convert(text.visibleRect, to: nil)
+                let ok = abs(text.frame.width - room) < 1 && abs(tc.size.width - room) < 1 && used <= room + 1
+                    && abs(shown.width - room) < 1 && shown.maxX <= win.frame.width
+                print("typing check \(ok ? "ok" : "FAIL"): \(id) \(step): window \(win.frame.width), room \(room), text \(text.frame.width), container \(tc.size.width), longest line \(used), shown \(shown.minX)-\(shown.maxX)")
+                if !ok { wrapFailed = true }
+            }
+            text.insertText("\n" + long, replacementRange: text.selectedRange())
+            check("typed")
+            text.insertText("\n- [ ] " + long, replacementRange: text.selectedRange())
+            check("checklist")
+            text.insertText("\n\n" + String(repeating: "unbroken", count: 30), replacementRange: text.selectedRange())
+            check("one long word")
+            win.setFrame(NSRect(x: 0, y: 0, width: 1400, height: 700), display: true)
+            check("wider")
+            win.setFrame(NSRect(x: 0, y: 0, width: 1000, height: 640), display: true)
+            check("narrower")
+            if let all = win.contentView?.superview, let rep = all.bitmapImageRepForCachingDisplay(in: all.bounds) {
+                all.cacheDisplay(in: all.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(path)-typing-\(id).png"))
+            }
+            win.orderOut(nil)
+        }
+    }
+
     /// The whole window with its real frame and buttons, as it looks on screen.
     private static func shootWindow(_ view: ContentView, _ size: NSSize, _ look: NSAppearance.Name, _ file: String) {
         let win = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -157,6 +203,7 @@ enum EditorSnapshot {
             shootWindow(ContentView(), NSSize(width: 1175, height: 754), look, "\(path)-window-library-\(name).png")
             shoot(ContentView().background(Color(nsColor: .windowBackgroundColor)), NSSize(width: 1180, height: 760), look, "\(path)-library-\(name).png")
         }
+        checkTyping(to: path)
         if wrapFailed { exit(1) }
     }
 }
