@@ -236,6 +236,15 @@ final class RichLayoutManager: NSLayoutManager {
     }
 }
 
+/// Holds the text view to the visible width every time the layout changes, so lines always wrap at the edge.
+final class NoteScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        guard let text = documentView, abs(text.frame.width - contentSize.width) > 0.5 else { return }
+        text.setFrameSize(NSSize(width: contentSize.width, height: text.frame.height))
+    }
+}
+
 /// The text view: clicking a checkbox ticks it, and Tab or Shift-Tab moves a list item in or out.
 final class NoteTextView: NSTextView {
     /// Set in full notes, where pictures, files and links are drawn in the text.
@@ -406,7 +415,14 @@ struct MarkdownEditor: NSViewRepresentable {
         let tc = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         tc.widthTracksTextView = true
         lm.addTextContainer(tc)
-        let tv = NoteTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 400), textContainer: tc)
+        // The scroll view comes first, so the text view can start exactly as wide as the room it shows in.
+        // Any difference here is kept through every later resize, and lines then wrap past the edge.
+        let scroll = NoteScrollView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        let tv = NoteTextView(frame: NSRect(origin: .zero, size: scroll.contentSize), textContainer: tc)
         tv.minSize = .zero
         tv.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         tv.isVerticallyResizable = true
@@ -426,11 +442,7 @@ struct MarkdownEditor: NSViewRepresentable {
         tv.string = text
         Self.style(tv)
 
-        let scroll = NSScrollView()
         scroll.documentView = tv
-        scroll.drawsBackground = false
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
         actions.textView = tv
         actions.refresh()
         return scroll

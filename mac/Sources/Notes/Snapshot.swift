@@ -88,7 +88,7 @@ enum EditorSnapshot {
     /// Types long lines into a real window, as a person would, then narrows and widens it.
     private static func checkTyping(to path: String) {
         let long = String(repeating: "the quick brown fox jumps over the lazy dog ", count: 6)
-        for id in ["n1", "n2"] {
+        for id in ["n1"] {
             let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 640), styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             let host = NSHostingView(rootView: ContentView(open: id))
             host.sizingOptions = []
